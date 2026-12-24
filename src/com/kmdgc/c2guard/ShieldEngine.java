@@ -1681,9 +1681,24 @@ final class ShieldEngine {
             else if ("sim_l3".equals(k)) inner = "simulate_l3_disconnect";
             else if ("sim_clear".equals(k)) inner = "clear_backend_simulation";
             if (inner != null) {
+                long fbAtBefore = lastFbAt;
                 executeCommand(startWall, inner);
+                boolean fresh = lastFbAt != fbAtBefore;
+                String msg = fresh && lastFbMsg != null ? lastFbMsg.trim() : "";
+                if (msg.isEmpty()) {
+                    // Never leave the panel with a blank result: report a readable summary for this action.
+                    if ("checkup".equals(k)) msg = "Audit finished · read-only checkup, no process was touched";
+                    else if ("selftest".equals(k)) msg = "Self-test finished";
+                    else if ("stage_c".equals(k)) msg = "Stage C trim finished · see honesty code for real release";
+                    else if ("emergency".equals(k)) msg = "Emergency recovery finished · read-only mode active";
+                    else if ("exit_ro".equals(k)) msg = "Exited read-only mode · monitoring resumed";
+                    else if ("sim_l2".equals(k)) msg = "L2 timeout simulation applied";
+                    else if ("sim_l3".equals(k)) msg = "L3 disconnect simulation applied";
+                    else if ("sim_clear".equals(k)) msg = "Simulation cleared and backend reconnected";
+                    else msg = "Done: " + k;
+                }
                 writePanelStatus();
-                writePanelAction(true, "DONE_" + k, "", "", lastFbMsg, "");
+                writePanelAction(true, "DONE_" + k, "", "", msg, "freshFeedback=" + fresh);
                 return;
             }
         }

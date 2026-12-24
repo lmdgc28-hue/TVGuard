@@ -22,6 +22,7 @@ final class DashboardView extends View {
         long sendSetCfg(String key, String value);
         void ensureApps();
         void openDiagnostics(boolean reducedMotion);
+        void openDiagnosticsPage(int page, boolean reducedMotion);
     }
 
     private final Palette pal;
@@ -64,7 +65,10 @@ final class DashboardView extends View {
     // Global unified motion state (drives all non-basic transitions with one speed multiplier)
     private boolean segFocused = false; // main page focus on 守护趋势/详细诊断 segmented control (remote reachable!)
     private int topFocus = -1; // -1 none; 0..3 top metric cards; 4 = 自定义卡片 header button
-    private float topFocusAnim = 0f, prevDockFocusWeight = 0f, topFocusPos = 0f;
+    private int tileFocus = -1; // -1 none; 0..1 = bottom feature cards (双路径与安全 / 清理与体检)
+    private float topFocusAnim = 0f, tileFocusAnim = 0f, prevDockFocusWeight = 0f, topFocusPos = 0f;
+    private final float[] tilePressAnim = new float[DashboardRenderer.FEATURE_COUNT];
+    private long lastTileStatusAt = 0L;
     private float navTransT = 1f, segFocusAnim = 0f, modalBtnAnim = 1f, styleRowAnim = 0f;
     private int navDir = 1, lastNavKey = -1;
     private long lastBackAt = 0L;
@@ -175,6 +179,9 @@ final class DashboardView extends View {
         @Override public void openDiagnostics() {
             bridge.openDiagnostics(basicLevel() || "eco".equals(state.get("perf_mode", "balanced")));
         }
+        @Override public void openDiagnosticsPage(int page) {
+            bridge.openDiagnosticsPage(page, basicLevel() || "eco".equals(state.get("perf_mode", "balanced")));
+        }
         @Override public void openSettingsSearch() {
             SettingsSearch.show(getContext(), (category, item) -> {
                 prepareNavSnapshot(); settings.navigateTo(category, item); wake();
@@ -255,7 +262,53 @@ final class DashboardView extends View {
 
     private void rebuildModel() {
         model = new ScreenModel(state, prefs, pal, detail, System.currentTimeMillis());
+        renderer.setFeatureData(buildFeatureValues(), buildFeatureSubs());
     }
+
+    /** 主页底部两张面板卡片的真实数据：状态摘要合并进卡片，避免堆叠一排小格子。 */
+    private String[] buildFeatureValues() {
+        String[] v = new String[DashboardRenderer.FEATURE_COUNT];
+        android.content.Context ctx = getContext();
+        boolean shz = state.num("shz_granted", 0L) == 1L;
+        boolean dump = state.num("perm_dump", 0L) == 1L;
+        String lvl = FeatureFlags.get(ctx, FeatureFlags.READ_ONLY_KEY) ? "只读" : (shz || dump ? "L1 完整" : "L2 受限");
+        v[0] = lvl + " · Root " + (FeatureFlags.get(ctx, FeatureFlags.ROOT_ENABLED) ? "开" : "关");
+        long cm = state.num("cleanable_mb", 0L), cp = state.num("cleanable_pkgs", 0L);
+        v[1] = cm > 0L ? ("可清 " + cm + "M · " + cp + " 个应用") : "后台很干净";
+        return v;
+    }
+
+    private String[] buildFeatureSubs() {
+        String[] sub = new String[DashboardRenderer.FEATURE_COUNT];
+        android.content.Context ctx = getContext();
+        org.json.JSONObject st = readTileStatus(ctx);
+        int circuit = st != null ? st.optInt("circuitOpen", 0) : 0;
+        int snaps = st != null ? st.optInt("restorableCount", 0) : 0;
+        sub[0] = "只读" + (FeatureFlags.get(ctx, FeatureFlags.READ_ONLY_KEY) ? "开" : "关")
+                + " · 熔断 " + circuit + " · 恢复快照 " + snaps;
+        org.json.JSONObject t24 = st != null ? st.optJSONObject("trend24h") : null;
+        int runs = t24 != null ? t24.optInt("runs", 0) : 0;
+        sub[1] = runs > 0 ? ("24h 体检 " + runs + " 次 · 系统日志归因") : "系统日志与 AFR · 趋势体检";
+        return sub;
+    }
+
+    private org.json.JSONObject readTileStatus(android.content.Context ctx) {
+        long now = System.currentTimeMillis();
+        if (now - lastTileStatusAt < 1500L) return cachedTileStatus;
+        lastTileStatusAt = now;
+        try {
+            java.io.File f = new java.io.File(ctx.getFilesDir(), "diagnostics/ui/status.json");
+            if (!f.isFile() || f.length() <= 2 || f.length() > 512 * 1024L) { cachedTileStatus = null; return null; }
+            byte[] b = new byte[(int) f.length()];
+            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                int off = 0;
+                while (off < b.length) { int r = in.read(b, off, b.length - off); if (r < 0) break; off += r; }
+            }
+            cachedTileStatus = new org.json.JSONObject(new String(b, 0, b.length, java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Throwable ignored) { cachedTileStatus = null; }
+        return cachedTileStatus;
+    }
+    private org.json.JSONObject cachedTileStatus;
 
     private final android.os.Handler snackHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable snackExpireWake = new Runnable() { @Override public void run() { wake(); } };
@@ -279,6 +332,7 @@ final class DashboardView extends View {
         enterElapsed = basicLevel() ? 10f : 0.016f;
         lastInteractionNanos = System.nanoTime();
         ringAnim = 0f; stackAnim = basicLevel() ? 1f : 0f;
+        lastTileStatusAt = 0L;
         rebuildModel();
         wake();
     }
@@ -375,11 +429,13 @@ final class DashboardView extends View {
     };
 
     private void snapAnimations() {
-        focusAnim[0] = (confirmKind < 0 && !stylePanelOpen && !segFocused && topFocus < 0 && settings.page == SettingsState.PAGE_MAIN && focus == 0) ? 1f : 0f;
+        focusAnim[0] = (confirmKind < 0 && !stylePanelOpen && !segFocused && topFocus < 0 && tileFocus < 0 && settings.page == SettingsState.PAGE_MAIN && focus == 0) ? 1f : 0f;
         for (int i = 1; i < 8; i++) {
-            focusAnim[i] = (confirmKind < 0 && !stylePanelOpen && !segFocused && topFocus < 0 && settings.page == SettingsState.PAGE_MAIN && focus == i) ? 1f : 0f;
+            focusAnim[i] = (confirmKind < 0 && !stylePanelOpen && !segFocused && topFocus < 0 && tileFocus < 0 && settings.page == SettingsState.PAGE_MAIN && focus == i) ? 1f : 0f;
             pressAnim[i] = 0f;
         }
+        tileFocusAnim = (confirmKind < 0 && !stylePanelOpen && tileFocus >= 0 && settings.page == SettingsState.PAGE_MAIN) ? 1f : 0f;
+        for (int i = 0; i < tilePressAnim.length; i++) tilePressAnim[i] = 0f;
         ringAnim = ringTarget; stackAnim = 1f;
         detailAnim = detail ? 1f : 0f;
         modalAnim = confirmKind >= 0 ? 1f : 0f;
@@ -403,7 +459,7 @@ final class DashboardView extends View {
         active |= pal.tickGlassMotion(dt, sm, false);
         float kf = 1f - (float) Math.exp(-15f * sm * dt);
         for (int i = 0; i < 8; i++) {
-            float target = (confirmKind < 0 && !stylePanelOpen && !segFocused && topFocus < 0 && settings.page == SettingsState.PAGE_MAIN && focus == i) ? 1f : 0f;
+            float target = (confirmKind < 0 && !stylePanelOpen && !segFocused && topFocus < 0 && tileFocus < 0 && settings.page == SettingsState.PAGE_MAIN && focus == i) ? 1f : 0f;
             float v = focusAnim[i];
             if (Math.abs(target - v) > 0.003f) active = true;
             v += (target - v) * kf;
@@ -414,6 +470,17 @@ final class DashboardView extends View {
                 active = true; pv *= (float) Math.exp(-11f * sm * dt);
                 if (pv < 0.002f) pv = 0f;
                 pressAnim[i] = pv;
+            }
+        }
+        float tileTarget = (confirmKind < 0 && !stylePanelOpen && tileFocus >= 0 && settings.page == SettingsState.PAGE_MAIN) ? 1f : 0f;
+        tileFocusAnim = interpStep(tileFocusAnim, tileTarget, 16f * sm, dt, 0.004f, active);
+        active = Math.abs(tileTarget - tileFocusAnim) > 0.004f || active;
+        for (int i = 0; i < tilePressAnim.length; i++) {
+            float tp = tilePressAnim[i];
+            if (tp > 0.002f) {
+                active = true; tp *= (float) Math.exp(-11f * sm * dt);
+                if (tp < 0.002f) tp = 0f;
+                tilePressAnim[i] = tp;
             }
         }
         active = interp(active, ringTarget - ringAnim, 0.0008f); ringAnim = approach(ringAnim, ringTarget, 7f * sm, dt);
@@ -498,7 +565,7 @@ final class DashboardView extends View {
             renderer.draw(kit, c, model, detail, enterElapsed, enterSpanSec(), ambientTime,
                     fullLevel(), ringAnim, stackAnim, detailAnim, autoToggleAnim,
                     focusAnim, pressAnim, focus, confirmKind >= 0 || stylePanelOpen, pending, segFocNow, segFocusAnim,
-                    topFocus, topFocusAnim, topFocusPos);
+                    topFocus, topFocusAnim, topFocusPos, tileFocus, tileFocusAnim, tilePressAnim);
         } else {
             settingsRenderer.draw(kit, c, settings, state, prefs, pal, model, driftX, driftY);
         }
@@ -726,6 +793,7 @@ final class DashboardView extends View {
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (tileFocus >= 0) { tileFocus = -1; clickSound(); wake(); return true; }
             if (topFocus >= 0) { topFocus = -1; clickSound(); wake(); return true; }
             if (segFocused) { segFocused = false; clickSound(); wake(); return true; }
             if (detail) { detail = false; rebuildModel(); clickSound(); wake(); return true; }
@@ -734,6 +802,14 @@ final class DashboardView extends View {
         if (isOkKey(keyCode)) {
             if (now - lastActivateAt < 320L) return true;
             lastActivateAt = now;
+            if (tileFocus >= 0) {
+                int tf = tileFocus;
+                if (!basicLevel()) tilePressAnim[tf] = 1f;
+                clickSound();
+                openTile(tf);
+                wake();
+                return true;
+            }
             if (topFocus >= 0) {
                 prepareNavSnapshot();
                 clickSound();
@@ -786,7 +862,7 @@ final class DashboardView extends View {
                     topFocus = 0; clickSound();
                     break;
                 case KeyEvent.KEYCODE_DPAD_DOWN:
-                    segFocused = false; clickSound();
+                    segFocused = false; tileFocus = lastTile; clickSound();
                     break;
                 default:
                     break;
@@ -795,10 +871,34 @@ final class DashboardView extends View {
             return true;
         }
 
-        // Dock focus: UP moves up onto the 守护趋势/详细诊断 selector; LEFT/RIGHT slide smoothly along Dock
+        if (tileFocus >= 0) {
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                    if (tileFocus > 0) { tileFocus--; lastTile = tileFocus; clickSound(); }
+                    break;
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    if (tileFocus < DashboardRenderer.FEATURE_COUNT - 1) { tileFocus++; lastTile = tileFocus; clickSound(); }
+                    break;
+                case KeyEvent.KEYCODE_DPAD_UP:
+                    tileFocus = -1; segFocused = true; clickSound();
+                    break;
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    tileFocus = -1; clickSound();
+                    break;
+                default:
+                    break;
+            }
+            wake();
+            return true;
+        }
+
+        // Dock focus: UP moves up onto the feature tiles, LEFT/RIGHT slide smoothly along Dock
         switch (keyCode) {
-            case KeyEvent.KEYCODE_DPAD_UP:
-                segFocused = true; clickSound(); wake(); return true;
+            case KeyEvent.KEYCODE_DPAD_UP: {
+                tileFocus = focus < 4 ? 0 : 1;
+                lastTile = tileFocus;
+                clickSound(); wake(); return true;
+            }
             case KeyEvent.KEYCODE_DPAD_DOWN:
                 return true; // Dock stays at bottom edge
             case KeyEvent.KEYCODE_DPAD_LEFT:
@@ -810,6 +910,16 @@ final class DashboardView extends View {
         }
         wake();
         return true;
+    }
+
+    private int lastTile = 0;
+
+    private void openTile(int idx) {
+        if (bridge == null) return;
+        int[] pages = {DiagnosticPanel.PATHS, DiagnosticPanel.QUICK};
+        int i = Math.max(0, Math.min(pages.length - 1, idx));
+        lastTile = i;
+        bridge.openDiagnosticsPage(pages[i], basicLevel() || "eco".equals(state.get("perf_mode", "balanced")));
     }
 
     /** True only when the key is likely to change page/setZone (avoids redundant software snapshot draws). */

@@ -33,6 +33,7 @@ final class SettingsState {
         void openConfirm(int kind, String title, String msg, String cmd, int defaultBtn);
         void ensureApps();
         void openDiagnostics();
+        void openDiagnosticsPage(int page);
         void openSettingsSearch();
         void requestReport();
         float animSpeedMul(); // 1000 = 基础档瞬时吸附；否则为速度倍率（慢0.6 / 中1.0 / 快1.8）
@@ -886,6 +887,14 @@ final class SettingsState {
                 h.clickSound();
                 switch (p.key) {
                     case "diagnostics": h.openDiagnostics(); break;
+                    case "diag_overview": h.openDiagnosticsPage(DiagnosticPanel.OVERVIEW); break;
+                    case "diag_paths": h.openDiagnosticsPage(DiagnosticPanel.PATHS); break;
+                    case "diag_quick": h.openDiagnosticsPage(DiagnosticPanel.QUICK); break;
+                    case "diag_debloat": h.openDiagnosticsPage(DiagnosticPanel.DEBLOAT); break;
+                    case "diag_profile": h.openDiagnosticsPage(DiagnosticPanel.PROFILE); break;
+                    case "diag_health": h.openDiagnosticsPage(DiagnosticPanel.HEALTH); break;
+                    case "diag_crashes": h.openDiagnosticsPage(DiagnosticPanel.CRASHES); break;
+                    case "diag_usage": h.openDiagnosticsPage(DiagnosticPanel.USAGE); break;
                     case "emergency_recovery":
                         h.openConfirm(4, "执行紧急恢复？", "立即停止自动清理并进入只读模式，恢复最近可恢复快照\n不会重启电视，也不会改变分辨率或刷新率", "emergency_recovery", 0);
                         break;

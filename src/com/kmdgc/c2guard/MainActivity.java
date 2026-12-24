@@ -61,6 +61,9 @@ public class MainActivity extends Activity {
             @Override public void openDiagnostics(boolean reducedMotion) {
                 openDiagnosticPanel(DiagnosticPanel.OVERVIEW, reducedMotion);
             }
+            @Override public void openDiagnosticsPage(int page, boolean reducedMotion) {
+                openDiagnosticPanel(page, reducedMotion);
+            }
         });
         FrameLayout contentRoot = new FrameLayout(this);
         contentRoot.addView(view, new FrameLayout.LayoutParams(-1, -1));

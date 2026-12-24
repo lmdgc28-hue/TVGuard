@@ -5,8 +5,12 @@ import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
@@ -45,9 +49,9 @@ final class MinimalHud {
         if (view.getParent() != null || disposed) return;
         FrameLayout container = activity.hudContainer();
         if (container != null) {
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-            int m = DesignTokens.dp(activity, DesignTokens.XL);
-            lp.setMargins(0, m, m + DesignTokens.dp(activity, 110), 0);
+            // 顶部居中：落在左上标题与右上「自定义卡片 / 守护中」按钮之间的留白带，绝不遮挡标题或按钮
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.setMargins(0, DesignTokens.dp(activity, DesignTokens.SM), 0, 0);
             container.addView(view, lp);
         }
     }
@@ -110,15 +114,21 @@ final class MinimalHud {
             main.post(() -> {
                 probing = false;
                 if (!shown || disposed) return;
+                DiagTheme t = DiagTheme.resolve(activity);
                 String ago = agoSec < 0 ? activity.getString(R.string.diag_hud_never) : String.format(Locale.US, activity.getString(R.string.diag_hud_ago_sec), agoSec);
                 String availText = Float.isNaN(fAvail) ? "?" : String.format(Locale.US, "%.0f", fAvail);
-                view.setText(String.format(Locale.US, activity.getString(R.string.diag_hud_fmt), availText, fLevel, ago));
-                int accent = Float.isNaN(fAvail) ? DesignTokens.MUTED : (fAvail < 350 ? DesignTokens.DANGER : (fAvail < 700 ? DesignTokens.WARN : DesignTokens.OK));
+                String line = String.format(Locale.US, activity.getString(R.string.diag_hud_fmt), availText, fLevel, ago);
+                // 主题化胶囊：浅色=暖白磨砂，深色=暖深灰；文字用主题文字色，仅圆点按压力等级着色（不再整段亮绿文字配深蓝底）
+                int dotCol = Float.isNaN(fAvail) ? t.text3 : (fAvail < 350f ? t.red : (fAvail < 700f ? t.orange : t.green));
+                SpannableString ss = new SpannableString("● " + line);
+                ss.setSpan(new ForegroundColorSpan(dotCol), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                view.setText(ss);
+                view.setTextColor(t.text);
                 GradientDrawable bg = new GradientDrawable();
-                bg.setColor(0xee111923); bg.setCornerRadius(DesignTokens.dp(activity, DesignTokens.PILL_RADIUS));
-                bg.setStroke(DesignTokens.dp(activity, 2), accent);
+                bg.setColor(t.light ? 0xF2FFFFFF : 0xE6292E3A);
+                bg.setCornerRadius(DesignTokens.dp(activity, DesignTokens.PILL_RADIUS));
+                bg.setStroke(DesignTokens.dp(activity, 1), t.light ? 0x1F000000 : 0x26FFFFFF);
                 view.setBackground(bg);
-                view.setTextColor(accent);
             });
         });
     }

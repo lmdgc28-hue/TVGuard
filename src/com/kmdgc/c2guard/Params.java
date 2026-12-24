@@ -188,7 +188,15 @@ final class Params {
                     "开启后遥控器操作有清脆提示音；关闭则完全静音。", true)
         },
         {
-            act("diagnostics", "", ""),
+            // 三级功能细化为「安全与诊断」下的多个二级入口（每个入口直接打开一个聚焦的三级页面）
+            act("diag_overview", "", ""),
+            act("diag_paths", "", ""),
+            act("diag_quick", "", ""),
+            act("diag_debloat", "", ""),
+            act("diag_profile", "", ""),
+            act("diag_health", "", ""),
+            act("diag_crashes", "", ""),
+            act("diag_usage", "", ""),
             act("emergency_recovery", "紧急恢复（只读+快照恢复）", "立即停止自动清理、进入只读并恢复最近可恢复快照，需二次确认"),
             act("exit_read_only", "退出只读并恢复监控", "手动确认退出只读模式；自动清理总开关保持关闭由你决定"),
             act("open_hud_toggle", "开关应用内极简 HUD", "不抢焦点、不拦截按键的本应用浮层；也可在诊断页切换"),
@@ -214,9 +222,26 @@ final class Params {
 
     static void localizeDiagnostics(android.content.Context context) {
         for (Spec[] category : ITEMS) for (int i = 0; i < category.length; i++) {
-            if ("diagnostics".equals(category[i].key)) {
+            String key = category[i].key;
+            if ("diagnostics".equals(key)) {
                 category[i] = act("diagnostics", context.getString(R.string.diag_title), context.getString(R.string.diag_subtitle));
-            } else if ("settings_search".equals(category[i].key)) {
+            } else if ("diag_overview".equals(key)) {
+                category[i] = act(key, context.getString(R.string.diag_title), context.getString(R.string.diag_l2_overview_sub));
+            } else if ("diag_paths".equals(key)) {
+                category[i] = act(key, context.getString(R.string.diag_l2_paths_title), context.getString(R.string.diag_l2_paths_sub));
+            } else if ("diag_quick".equals(key)) {
+                category[i] = act(key, context.getString(R.string.diag_l2_quick_title), context.getString(R.string.diag_l2_quick_sub));
+            } else if ("diag_debloat".equals(key)) {
+                category[i] = act(key, context.getString(R.string.diag_l2_debloat_title), context.getString(R.string.diag_l2_debloat_sub));
+            } else if ("diag_profile".equals(key)) {
+                category[i] = act(key, context.getString(R.string.diag_l2_profile_title), context.getString(R.string.diag_l2_profile_sub));
+            } else if ("diag_health".equals(key)) {
+                category[i] = act(key, context.getString(R.string.diag_l2_health_title), context.getString(R.string.diag_l2_health_sub));
+            } else if ("diag_crashes".equals(key)) {
+                category[i] = act(key, context.getString(R.string.diag_l2_crashes_title), context.getString(R.string.diag_l2_crashes_sub));
+            } else if ("diag_usage".equals(key)) {
+                category[i] = act(key, context.getString(R.string.diag_l2_usage_title), context.getString(R.string.diag_l2_usage_sub));
+            } else if ("settings_search".equals(key)) {
                 category[i] = act("settings_search", context.getString(R.string.diag_search), context.getString(R.string.diag_search_all_desc));
             }
         }

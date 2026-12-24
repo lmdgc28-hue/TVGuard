@@ -32,10 +32,26 @@ final class DashboardRenderer {
     static final float[] CARD_XS = {64f, 357f, 650f, 943f};
     static final float CARD_W = 273f, CARD_T = 100f, CARD_H = 164f;
 
+    // 底部 2 个「面板卡片」：承接趋势长条压缩到 2/3 后空出的 1/3 区域，把多项状态合并进一个格子，遥控器 OK 直接打开对应诊断页
+    static final int FEATURE_COUNT = 2;
+    static final float FEAT_T = 458f, FEAT_H = 116f, FEAT_W = 564f;
+    static final float[] FEAT_XS = {64f, 652f};
+    static final String[] FEAT_TITLES = {"双路径与安全", "清理与体检"};
+    static final int[] FEAT_GLYPHS = {Icons.SHIELD, Icons.CLEAN};
+    private final String[] featValues = {"ADB L1 完整 · Root 开", "可清 0M · 0 个"};
+    private final String[] featSubs = {"只读关 · 熔断 0 · 恢复快照 0", "24h 体检 0 次 · 系统日志归因"};
+    void setFeatureData(String[] values, String[] subs) {
+        if (values != null) for (int i = 0; i < FEATURE_COUNT && i < values.length; i++) if (values[i] != null && !values[i].isEmpty()) featValues[i] = values[i];
+        if (subs != null) for (int i = 0; i < FEATURE_COUNT && i < subs.length; i++) if (subs[i] != null && !subs[i].isEmpty()) featSubs[i] = subs[i];
+    }
+    // 中间趋势长条：原始 288px 高压缩到 162px（±2/3），底部 458..574 的 1/3 区域交给两张功能卡
+    static final float TREND_TOP = 286f, TREND_BOT = 448f;
+
     void draw(CanvasKit k, Canvas c, ScreenModel m, boolean detail, float enterElapsed, float enterSpan, float ambientTime,
               boolean ambientFull, float ringAnim, float stackAnim, float detailAnim, float autoToggleAnim,
               float[] focusAnim, float[] pressAnim, int focus, boolean overlayOpen, boolean pendingCommand,
-              boolean segFocused, float segFocusAnim, int topFocus, float topFocusAnim, float topFocusPos) {
+              boolean segFocused, float segFocusAnim, int topFocus, float topFocusAnim, float topFocusPos,
+              int featFocus, float featFocusAnim, float[] featPressAnim) {
         Palette pal = k.pal;
         float driftX = ambientFull && pal.glass ? (float) Math.sin(ambientTime * 0.35) * 4f : 0f;
         float driftY = ambientFull && pal.glass ? (float) Math.cos(ambientTime * 0.28) * 3f : 0f;
@@ -43,10 +59,39 @@ final class DashboardRenderer {
 
         drawHeader(k, c, m, pal);
         drawMetricCards(k, c, m, pal, topFocus >= 0, topFocusPos, topFocusAnim);
-
         drawTrendBlock(k, c, m, pal, detailAnim, segFocused, segFocusAnim, overlayOpen,
-                topFocus >= 0, topFocus == 4);
-        drawDock(k, c, m, pal, focusAnim, pressAnim, overlayOpen, Math.max(segFocusAnim, topFocus >= 0 ? topFocusAnim : 0f));
+                featFocus >= 0 && !overlayOpen, topFocus >= 0, topFocus == 4);
+        drawFeatureCards(k, c, pal, overlayOpen, featFocus, featFocusAnim, featPressAnim);
+        drawDock(k, c, m, pal, focusAnim, pressAnim, overlayOpen,
+                Math.max(segFocusAnim, Math.max(topFocus >= 0 ? topFocusAnim : 0f, featFocus >= 0 ? featFocusAnim : 0f)));
+    }
+
+    private void drawFeatureCards(CanvasKit k, Canvas c, Palette pal, boolean overlayOpen, int featFocus,
+                                  float featFocusAnim, float[] featPressAnim) {
+        float t = FEAT_T, h = FEAT_H, w = FEAT_W;
+        float rad = pal.glass ? 26f : 16f;
+        for (int i = 0; i < FEATURE_COUNT; i++) {
+            float x = FEAT_XS[i];
+            k.card(c, x, t, x + w, t + h, rad);
+            boolean foc = featFocus == i && !overlayOpen;
+            float fa = foc ? Colors.clamp01(featFocusAnim) : 0f;
+            float press = featPressAnim != null ? Colors.clamp01(featPressAnim[i]) : 0f;
+            if (press > 0.01f) {
+                k.round(c, x + 4f, t + 4f, x + w - 4f, t + h - 4f, rad - 2f, Colors.withAlpha(pal.accent, (int) (30 * press)));
+            }
+            // 柔蓝圆角图标底 + 细线图标（大卡：48px 图标底，上下留白均衡）
+            k.round(c, x + 24f, t + 34f, x + 72f, t + 82f, 16f,
+                    pal.glass ? Colors.withAlpha(pal.accent, 38) : Colors.blend(pal.card, pal.accent, 0.14f));
+            Icons.glyph(k, c, FEAT_GLYPHS[i], x + 48f, t + 58f, 8.4f, pal.accent);
+            k.txtBoxL(c, FEAT_TITLES[i], x + 88f, t + 43f, 340f, 14.5f, pal.label2, 2);
+            k.txtBoxL(c, featValues[i], x + 88f, t + 72f, 420f, 22f, pal.label, 4);
+            k.txtBoxL(c, featSubs[i], x + 90f, t + 97f, 440f, 12.5f, pal.label2, 1);
+            k.txtBoxR(c, "›", x + w - 26f, t + 66f, 30f, 30f, pal.accent, 2);
+            if (fa > 0.01f) {
+                k.strokeRound(c, x - 6f, t - 6f, x + w + 6f, t + h + 6f, rad + 6f, Colors.withAlpha(pal.accent, (int) (55 * fa)), 8f);
+                k.strokeRound(c, x - 5f, t - 5f, x + w + 5f, t + h + 5f, rad + 5f, Colors.withAlpha(pal.accent, (int) (255 * fa)), 3.2f);
+            }
+        }
     }
 
     /** 卡片自定义按钮矩形（供渲染与遥控器焦点共用同一几何常量）。 */
@@ -56,11 +101,15 @@ final class DashboardRenderer {
     private int c2(Palette pal) { return pal.label2; }
 
     private void drawHeader(CanvasKit k, Canvas c, ScreenModel m, Palette pal) {
-        k.txtBoxL(c, "TV 流畅守护", 64f, 54f, 460f, 30f, pal.label, 4);
-        k.txtBoxL(c, m.subtitleText, 64f, 80f, 640f, 13.5f, pal.label2, 1);
+        // 暖沙主题的标题色：浅色用暖炭棕而非纯黑，深色用暖白；副标题同步用暖灰，避免冷黑/荧光绿跳色
+        int titleCol = pal.light ? 0xFF2E2823 : 0xFFF7F4EF;
+        int subCol = pal.light ? 0xFF6E655C : pal.label2;
+        k.txtBoxL(c, "TV 流畅守护", 64f, 54f, 460f, 30f, titleCol, 4);
+        k.txtBoxL(c, m.subtitleText, 64f, 80f, 640f, 13.5f, subCol, 1);
 
-        int capBg = pal.glass ? (pal.light ? 0xF2FFFFFF : 0xE6222634) : (pal.light ? 0xFFE8F5EC : pal.card);
-        int textCol = m.statusOk ? (pal.light ? 0xFF1A7F37 : pal.green) : (pal.light ? 0xFFC93400 : pal.orange);
+        int capBg = pal.glass ? (pal.light ? 0xF2FFFFFF : 0xE6222634) : (pal.light ? 0xFFF3EEE7 : pal.card);
+        // 状态胶囊：文字统一用主题中性色，仅靠左侧圆点表达正常/告警（iOS 风格，不再整段绿色文字）
+        int textCol = pal.light ? 0xFF3D362F : pal.label;
         float tw = k.measure(m.statusText, 13f, 4);
         float pillW = Math.min(260f, tw + 44f);
         float x1 = 1216f, x0 = x1 - pillW;
@@ -72,10 +121,11 @@ final class DashboardRenderer {
             k.round(c, bl, 31f, br, 67f, 18f, pal.card);
         }
         Icons.glyph(k, c, Icons.SLIDERS, bl + 22f, 49f, 8.5f, pal.accent);
-        k.txtBoxL(c, "自定义卡片", bl + 38f, 53.5f, br - bl - 50f, 13f, pal.label, 4);
+        k.txtBoxL(c, "自定义卡片", bl + 38f, 53.5f, br - bl - 50f, 13f, pal.light ? 0xFF3D362F : pal.label, 4);
 
         k.round(c, x0, 31f, x1, 67f, 18f, capBg);
         if (pal.glass) k.strokeRound(c, x0, 31f, x1, 67f, 18f, pal.light ? 0x1A000000 : 0x1AFFFFFF, 1f);
+        if (!m.statusOk) k.round(c, x0, 31f, x1, 67f, 18f, pal.light ? 0x14FF9500 : 0x26FF9F0A);
         k.circle(c, x0 + 18f, 49f, 4.5f, m.statusOk ? pal.green : pal.orange);
         k.txtBoxL(c, m.statusText, x0 + 29f, 53.5f, pillW - 38f, 13f, textCol, 4);
     }
@@ -125,73 +175,83 @@ final class DashboardRenderer {
         }
     }
 
+    // 顶部行：分段控件 + 提示/元信息 + 图例（压缩到 162px 高的紧凑趋势长条：约占原 288px 的 2/3）
+    private static final float SEG_L = 86f, SEG_T = TREND_TOP + 8f, SEG_R = 232f, SEG_B = TREND_TOP + 40f;
+    private static final float ROW_BASE = TREND_TOP + 30f;
+    private static final float PLOT_L = 96f, PLOT_R = 1184f;
+    private static final float TRACK_A_T = TREND_TOP + 48f, TRACK_A_B = TREND_TOP + 82f;
+    private static final float TRACK_D_T = TREND_TOP + 88f, TRACK_D_B = TREND_TOP + 122f;
+    private static final float FOOT_BASE = TREND_TOP + 148f;
+
     private void drawTrendBlock(CanvasKit k, Canvas c, ScreenModel m, Palette pal, float detailAnim,
                                 boolean segFocused, float segFocusAnim, boolean overlayOpen,
-                                boolean topCardZone, boolean customBtnFoc) {
-        k.card(c, 64f, 286f, 1216f, 574f, pal.glass ? 32f : 16f);
+                                boolean featFocused, boolean topCardZone, boolean customBtnFoc) {
+        k.card(c, 64f, TREND_TOP, 1216f, TREND_BOT, pal.glass ? 30f : 16f);
 
         // Content slides with cheap axis-aligned scissor clip (no 4K saveLayerAlpha offscreen FBO)
         int cs = c.save();
-        c.clipRect(76f, 294f, 1204f, 568f);
+        c.clipRect(76f, TREND_TOP + 6f, 1204f, TREND_BOT - 6f);
         if (detailAnim < 0.998f) drawLegendAndPlot(k, c, m, pal, detailAnim);
         if (detailAnim > 0.002f) drawDetailContent(k, c, m, pal, detailAnim);
         c.restoreToCount(cs);
 
         float segPos = Colors.clamp01(detailAnim);
-        k.segmented(c, 88f, 304f, 236f, 36f, SEG_LABELS, segPos);
+        k.segmented(c, SEG_L, SEG_T, SEG_R - SEG_L, SEG_B - SEG_T, SEG_LABELS, segPos);
         float sf = Colors.clamp01(segFocusAnim);
         if (sf > 0.01f) {
             int ringA = (int) (sf * 255f);
-            k.strokeRound(c, 82f, 298f, 330f, 346f, 25f, Colors.withAlpha(pal.accent, (int) (ringA * 0.25f)), 7f);
-            k.strokeRound(c, 82f, 298f, 330f, 346f, 25f, Colors.withAlpha(pal.accent, ringA), 2.8f);
+            k.strokeRound(c, SEG_L - 6f, SEG_T - 6f, SEG_R + 6f, SEG_B + 6f, 25f, Colors.withAlpha(pal.accent, (int) (ringA * 0.25f)), 7f);
+            k.strokeRound(c, SEG_L - 5f, SEG_T - 5f, SEG_R + 5f, SEG_B + 5f, 24f, Colors.withAlpha(pal.accent, ringA), 2.8f);
         }
 
-        if (customBtnFoc) {
-            k.txtBoxL(c, "按 OK 打开卡片自定义（更换 / 添加指标卡）", 344f, 327f, 490f, 12.5f, pal.label2, 1);
+        if (featFocused) {
+            k.txtBoxL(c, "OK 打开对应诊断页  ·  左右切换卡片  ·  上键回分段  ·  下键回 Dock", 252f, ROW_BASE, 580f, 12.5f, pal.accent, 2);
+        } else if (customBtnFoc) {
+            k.txtBoxL(c, "按 OK 打开卡片自定义（更换 / 添加指标卡）", 252f, ROW_BASE, 520f, 12.5f, pal.label2, 1);
         } else if (topCardZone) {
-            k.txtBoxL(c, "OK 自定义更换此卡 · 右键到「自定义卡片」钮 · 下键回分段", 344f, 327f, 500f, 12f, pal.label2, 1);
+            k.txtBoxL(c, "OK 自定义更换此卡 · 右键到「自定义卡片」钮 · 下键回分段", 252f, ROW_BASE, 540f, 12f, pal.label2, 1);
         } else if (sf >= 0.5f && !overlayOpen) {
-            k.txtBoxL(c, "左右键切换视图  ·  上键去自定义卡片  ·  下键回 Dock", 344f, 327f, 500f, 12f, pal.accent, 2);
+            k.txtBoxL(c, "左右键切换视图  ·  上键去自定义卡片  ·  下键去底部卡片", 252f, ROW_BASE, 560f, 12f, pal.accent, 2);
         } else if (!overlayOpen) {
-            k.txtBoxL(c, m.trendMeta, 344f, 327f, 470f, 12.5f, pal.label2, 1);
+            k.txtBoxL(c, m.trendMeta, 252f, ROW_BASE, 540f, 12.5f, pal.label2, 1);
         }
     }
 
     private void drawLegendAndPlot(CanvasKit k, Canvas c, ScreenModel m, Palette pal, float t) {
-        float dx = -t * 28f;
+        float dx = -t * 24f;
         c.save();
         c.translate(dx, 0f);
-        k.circle(c, 864f, 321.5f, 3.2f, pal.accent);
-        k.txtBoxL(c, "可用", 876f, 326f, 34f, 12.5f, c2(pal), 0);
-        k.txtBoxL(c, m.availNumText + " GiB", 918f, 326f, 94f, 12.5f, pal.label, 1);
+        k.circle(c, 898f, ROW_BASE - 4.2f, 3.2f, pal.accent);
+        k.txtBoxL(c, "可用", 908f, ROW_BASE, 34f, 12.5f, c2(pal), 0);
+        k.txtBoxL(c, m.availNumText + " GiB", 942f, ROW_BASE, 76f, 12.5f, pal.label, 1);
 
-        k.circle(c, 1036f, 321.5f, 3.2f, TEAL);
-        k.txtBoxL(c, "Swap", 1042f, 326f, 38f, 12.5f, c2(pal), 0);
-        k.txtBoxL(c, m.dmaNumText + " MiB", 1084f, 326f, 110f, 12.5f, pal.label, 1);
+        k.circle(c, 1030f, ROW_BASE - 4.2f, 3.2f, TEAL);
+        k.txtBoxL(c, "Swap", 1040f, ROW_BASE, 40f, 12.5f, c2(pal), 0);
+        k.txtBoxR(c, m.dmaNumText + " MiB", 1184f, ROW_BASE, 88f, 12.5f, pal.label, 1);
 
         drawTrendPlot(k, c, m, pal);
 
-        k.txtBoxL(c, m.lastActionLine, 88f, 556f, 680f, 12f, c2(pal), 1);
-        k.txtBoxR(c, m.scaleShortText, 1184f, 556f, 430f, 12.5f, pal.label2, 1);
+        k.txtBoxL(c, m.lastActionLine, 88f, FOOT_BASE, 700f, 12f, c2(pal), 1);
+        k.txtBoxR(c, m.scaleShortText, 1184f, FOOT_BASE, 420f, 12.5f, pal.label2, 1);
         c.restore();
     }
 
     private void drawDetailContent(CanvasKit k, Canvas c, ScreenModel m, Palette pal, float t) {
-        float dx = (1f - t) * 28f;
+        float dx = (1f - t) * 24f;
         c.save();
         c.translate(dx, 0f);
-        k.txtBoxR(c, "阈值与引擎开销 · 实时", 1184f, 327f, 360f, 12f, c2(pal), 0);
+        k.txtBoxR(c, "阈值与引擎开销 · 实时", 1184f, ROW_BASE, 360f, 12f, c2(pal), 0);
         detailRenderer.draw(k, c, m, pal);
-        k.txtBoxL(c, m.detailLineLeft, 88f, 556f, 680f, 12f, c2(pal), 1);
-        k.txtBoxR(c, m.detailLineRight, 1184f, 556f, 390f, 11.5f, c2(pal), 0);
+        k.txtBoxL(c, m.detailLineLeft, 88f, FOOT_BASE, 700f, 12f, c2(pal), 1);
+        k.txtBoxR(c, m.detailLineRight, 1184f, FOOT_BASE, 420f, 11.5f, c2(pal), 0);
         c.restore();
     }
 
     private static float lerp(float a, float b, float t) { return a + (b - a) * t; }
 
     private void drawTrendPlot(CanvasKit k, Canvas c, ScreenModel m, Palette pal) {
-        float left = 96f, right = 1184f;
-        float topA = 348f, botA = 426f, topD = 444f, botD = 522f; // two independent dual tracks, 18px clear gap
+        float left = PLOT_L, right = PLOT_R;
+        float topA = TRACK_A_T, botA = TRACK_A_B, topD = TRACK_D_T, botD = TRACK_D_B; // two independent dual tracks, 8px clear gap
         int gridCol = pal.glass ? (pal.light ? 0x223C3C43 : 0x24FFFFFF) : pal.sep;
         dashPaint.setStyle(Paint.Style.STROKE); dashPaint.setStrokeWidth(1f); dashPaint.setColor(gridCol);
         dashPaint.setPathEffect(dashEffect);
@@ -210,7 +270,7 @@ final class DashboardRenderer {
         int start = m.windowStart;
         int cnt = n - start;
         if (cnt <= 1) {
-            k.txtBoxC(c, "正在积累趋势数据 · 守护每次巡检自动采样", 640f, 448f, 520f, 14f, pal.label2, 1);
+            k.txtBoxC(c, "正在积累趋势数据 · 守护每次巡检自动采样", 640f, (topA + botD) * 0.5f + 4f, 520f, 13.5f, pal.label2, 1);
             return;
         }
         autoRange(m.history, start, cnt, 0, 65536f, rngA);
@@ -238,8 +298,8 @@ final class DashboardRenderer {
         float[] last = m.history.get(n - 1);
         float ya = botA - Colors.clamp01((last[0] - rngA[0]) / (rngA[1] - rngA[0])) * (botA - topA);
         float yd = botD - Colors.clamp01((last[1] - rngD[0]) / (rngD[1] - rngD[0])) * (botD - topD);
-        k.circle(c, right - 1f, ya, 3.6f, pal.accent);
-        k.circle(c, right - 1f, yd, 3.6f, TEAL);
+        k.circle(c, right - 1f, ya, 3.4f, pal.accent);
+        k.circle(c, right - 1f, yd, 3.4f, TEAL);
     }
 
     private final float[] rngA = new float[2], rngD = new float[2];
