@@ -1,0 +1,599 @@
+package com.kmdgc.c2guard;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+
+/**
+ * 官方外观调色板与液态玻璃光学引擎（v5.3 光效升级版）：
+ * - 双层磨砂模糊插值：浓度越低背景越清澈（中模糊为主），浓度越高叠加重磨砂模糊越浓，连续过渡。
+ * - 四层柔和漫射阴影（无外硬边）+ 顶部内透光渐变带（sheen）+ 左上主光折射亮弧（key light）+
+ *   右下反弹光（bounce light）+ 基础斜向高光描边 + 外圈折射细线。
+ * - 所有 Shader 与 Matrix 均在参数变化时预建、绘制时用单位矩阵映射到卡片矩形，绘制循环零对象分配。
+ */
+final class Palette {
+    boolean glass = false;
+    boolean light = false;
+    String uiStyle = Themes.IOS18;
+    int glassDensity = 65;
+    int glassHighlight = 70;
+
+    int bg, card, card2, segTrack, segSel, sep, label, label2, label3;
+    int accent, green, orange, red, purple, pink, teal, indigo, yellow;
+    int accentSoft, greenSoft, orangeSoft, redSoft, cardStroke, specularTop, trackOff, modalScrim;
+    int chevron, valueLabel, rowHi;
+    int groupBg, groupCard, groupSep;
+    int focusRing;
+
+    final Typeface tfLight = Typeface.create("sans-serif-light", Typeface.NORMAL);
+    final Typeface tfRegular = Typeface.create("sans-serif", Typeface.NORMAL);
+    final Typeface tfMedium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+    final Typeface tfSemi = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+    final Typeface tfBold = Typeface.create("sans-serif", Typeface.BOLD);
+
+    android.content.Context appContext = null;
+
+    private static final int BW = 640, BH = 360;
+    private final Bitmap glassBg = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
+    private final Bitmap glassBgPrev = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
+    private final Canvas glassBgPrevCanvas = new Canvas(glassBgPrev);
+    private final Bitmap glassBgBlur = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
+    private String glassBgKey = "";
+
+    // Wallpaper crossfade (1 = settled on current wallpaper) & smoothed glass density for 60fps slider morph
+    float wpFade = 1f;
+    float densAnim = -1f;
+
+    private android.graphics.BitmapShader blurShader;
+    private Paint blurShaderPaint;
+    private final Matrix shaderMat = new Matrix();
+
+    // Lazily allocated O(N) blur buffers (reused across wallpaper switches, no per-frame allocation)
+    private int[] blurA = null, blurB = null;
+    private final long[] blurPR = new long[BW + 1], blurPG = new long[BW + 1], blurPB = new long[BW + 1];
+    private final long[] blurVR = new long[BH + 1], blurVG = new long[BH + 1], blurVB = new long[BH + 1];
+
+    private Bitmap sampleBg = null, sampleBgBlur = null, sampleBgBlurHeavy = null;
+
+    private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+    private final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint heavyPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint tintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF rf = new RectF();
+    private final RectF glintRf = new RectF();
+    private final Rect srcInt = new Rect();
+    private final Path clipPath = new Path();
+    private final Matrix unitMat = new Matrix();
+
+    /** 供壁纸画廊缩略图直接取官方壁纸模糊/清晰底图不需要；此处仅预留。 */
+
+    private Shader rimShader, sheenShader, tlKeyShader, brBounceShader, chromaRimShader;
+    private Shader areaFillBlueShader, areaFillTealShader;
+    private float densTNorm = 0.6f;
+    private float rimStrokeW = 2f, keyStrokeW = 2.4f, bounceStrokeW = 1.8f;
+
+    void configure(String style, boolean lightMode, int density, int highlight) {
+        uiStyle = Themes.IOS27.equals(style) ? Themes.IOS27 : Themes.IOS18;
+        glass = Themes.IOS27.equals(uiStyle);
+        light = lightMode;
+        glassDensity = Math.max(20, Math.min(95, density));
+        glassHighlight = Math.max(0, Math.min(100, highlight));
+        densTNorm = (glassDensity - 20f) / 75f;
+
+        accent = Themes.sysBlue(light);
+        green = Themes.sysGreen(light); orange = Themes.sysOrange(light); red = Themes.sysRed(light);
+        purple = Themes.sysPurple(light); pink = Themes.sysPink(light); teal = Themes.sysTeal(light);
+        indigo = Themes.sysIndigo(light); yellow = Themes.sysYellow(light);
+        focusRing = accent;
+        trackOff = light ? 0xFFE5E5EA : 0xFF39393D;
+        chevron = light ? 0xFF86868B : 0xFF98989F;
+        valueLabel = light ? 0xFF52525A : 0xFFD0D3DC;
+        rowHi = light ? 0xFFE9E9EE : 0xFF2C2C2E;
+
+        if (!glass) {
+            bg = light ? Themes.L_GROUPED_BG : Themes.D_GROUPED_BG;
+            card = light ? Themes.L_CARD : Themes.D_CARD;
+            card2 = light ? Themes.L_CARD2 : Themes.D_CARD2;
+            segTrack = light ? 0xFFE9E9EB : 0xFF1C1C1E;
+            segSel = light ? 0xFFFFFFFF : 0xFF636366;
+            sep = light ? Themes.L_SEP : Themes.D_SEP;
+            label = light ? Themes.L_LABEL : Themes.D_LABEL;
+            label2 = light ? Themes.L_LABEL2 : Themes.D_LABEL2;
+            label3 = light ? Themes.L_LABEL3 : Themes.D_LABEL3;
+            cardStroke = 0;
+            specularTop = 0;
+            modalScrim = light ? 0x52000000 : 0x8C000000;
+            accentSoft = light ? 0x1A007AFF : 0x330A84FF;
+            greenSoft = light ? 0x1F34C759 : 0x3030D158;
+            orangeSoft = light ? 0x1FFF9500 : 0x30FF9F0A;
+            redSoft = light ? 0x1FFF3B30 : 0x30FF453A;
+            groupBg = bg;
+            groupCard = card;
+            groupSep = sep;
+        } else {
+            float densT = densTNorm;
+            float cardTintAlpha = glassTintAlpha(densT, light);
+            float card2TintAlpha = cardTintAlpha * 0.62f;
+            card = (light ? 0x00FFFFFF : 0x001A1E2B) | (alphaByte(cardTintAlpha) << 24);
+            card2 = (light ? 0x00FFFFFF : 0x002A3040) | (alphaByte(card2TintAlpha) << 24);
+            bg = light ? Themes.L_GROUPED_BG_27 : Themes.D_GROUPED_BG;
+            segTrack = light ? 0x38FFFFFF : 0x2EFFFFFF;
+            segSel = light ? 0xF2FFFFFF : 0xCC5A5E6E;
+            sep = light ? 0x2E3C3C43 : 0x26FFFFFF;
+            label = light ? 0xFF101014 : 0xFFFFFFFF;
+            label2 = light ? 0xFF3C3C43 : 0xFFE1E4EC;
+            label3 = light ? 0xFF5A5A62 : 0xFFB8BCC8;
+            trackOff = light ? 0x40FFFFFF : 0x36FFFFFF;
+
+            float hf = glassHighlight / 100f;
+            int rimA = (int) (hf * (light ? 195f : 180f) + 0.5f);
+            cardStroke = Colors.withAlpha(0xFFFFFFFF, rimA);
+            specularTop = Colors.withAlpha(0xFFFFFFFF, (int) (hf * 240f + 0.5f));
+            modalScrim = light ? 0x66080814 : 0x8C02060E;
+            accentSoft = light ? 0x2E007AFF : 0x380A84FF;
+            greenSoft = light ? 0x2E34C759 : 0x3830D158;
+            orangeSoft = light ? 0x2EFF9500 : 0x38FF9F0A;
+            redSoft = light ? 0x2EFF3B30 : 0x38FF453A;
+            groupBg = light ? Themes.L_GROUPED_BG_27 : 0xFF000000;
+            groupCard = light ? Themes.L_CARD_27 : 0xFF1C1C1E;
+            groupSep = light ? Themes.L_SEP_27 : 0x2A545458;
+
+            rimShader = new LinearGradient(0f, 0f, 1280f, 720f,
+                    new int[]{Colors.withAlpha(0xFFFFFFFF, Math.min(255, rimA + 20)),
+                            Colors.withAlpha(0xFFFFFFFF, (int) (rimA * 0.45f)),
+                            Colors.withAlpha(0xFFFFFFFF, (int) (rimA * 0.70f))},
+                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+        }
+        if (blurShaderPaint == null) {
+            blurShader = new android.graphics.BitmapShader(glassBgBlur, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            blurShaderPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            blurShaderPaint.setShader(blurShader);
+        }
+
+        if (densAnim < 0f) densAnim = densTNorm;
+        int chromaA = (int) (glassHighlight / 100f * 58f);
+        chromaRimShader = new LinearGradient(0f, 1f, 1f, 0.72f,
+                new int[]{Colors.withAlpha(light ? 0xFF3B9EFF : 0xFF5AC8FA, chromaA),
+                        Colors.withAlpha(0xFFFFFFFF, (int) (chromaA * 0.4f)),
+                        Colors.withAlpha(0xFFFF9F5A, (int) (chromaA * 0.75f))},
+                new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+
+        // Unit-square optical shaders (mapped to any card rect via unitMat, zero allocation per draw)
+        float hf = glassHighlight / 100f;
+        sheenShader = new LinearGradient(0f, 0f, 0f, 1f,
+                new int[]{Colors.withAlpha(0xFFFFFFFF, (int) ((0.09f + 0.20f * hf) * 255f)),
+                        Colors.withAlpha(0xFFFFFFFF, (int) ((0.02f + 0.06f * hf) * 255f)), 0x00FFFFFF},
+                new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+        tlKeyShader = new LinearGradient(0f, 0f, 0.88f, 0.88f,
+                new int[]{Colors.withAlpha(0xFFFFFFFF, (int) (hf * 250f)),
+                        Colors.withAlpha(0xFFFFFFFF, (int) (hf * 100f)), 0x00FFFFFF},
+                new float[]{0f, 0.4f, 1f}, Shader.TileMode.CLAMP);
+        brBounceShader = new LinearGradient(0.12f, 0.12f, 1f, 1f,
+                new int[]{0x00FFFFFF, Colors.withAlpha(0xFFFFFFFF, (int) (hf * 60f)),
+                        Colors.withAlpha(0xFFFFFFFF, (int) (hf * 175f))},
+                new float[]{0f, 0.68f, 1f}, Shader.TileMode.CLAMP);
+        rimStrokeW = 1.1f + 1.1f * hf;
+        keyStrokeW = 1.5f + 1.6f * hf;
+        bounceStrokeW = 1.0f + 1.2f * hf;
+
+        // Area chart soft vertical fade shaders (unit 0..1 mapped to chart rect via Matrix, zero alloc per frame)
+        int blueTop = Colors.withAlpha(accent, light ? 42 : 52);
+        int tealTop = Colors.withAlpha(0xFF32ADE6, light ? 34 : 42);
+        areaFillBlueShader = new LinearGradient(0f, 0f, 0f, 1f, new int[]{blueTop, Colors.withAlpha(accent, 0)},
+                null, Shader.TileMode.CLAMP);
+        areaFillTealShader = new LinearGradient(0f, 0f, 0f, 1f, new int[]{tealTop, Colors.withAlpha(0xFF32ADE6, 0)},
+                null, Shader.TileMode.CLAMP);
+    }
+
+    private static float glassTintAlpha(float densT, boolean light) {
+        // tvOS-style vibrant frosted material: bright/calm enough for 10-foot legibility, still translucent
+        return (light ? 0.56f : 0.44f) + densT * (light ? 0.36f : 0.40f);
+    }
+
+    private static int alphaByte(float a) {
+        int v = (int) (a * 255f + 0.5f);
+        return v < 0 ? 0 : v > 255 ? 255 : v;
+    }
+
+    private static void setUnitRectShader(Paint paint, Shader shader, float l, float t, float r, float b, Matrix mat) {
+        mat.reset();
+        mat.postScale(r - l, b - t);
+        mat.postTranslate(l, t);
+        shader.setLocalMatrix(mat);
+        paint.setShader(shader);
+    }
+
+    /** 驱动壁纸交叉淡化与玻璃浓度平滑过渡；返回是否仍有动画在跑。 */
+    boolean tickGlassMotion(float dt, float sm, boolean basic) {
+        if (basic || sm > 500f) {
+            boolean had = wpFade < 1f || Math.abs(densAnim - densTNorm) > 0.0008f;
+            wpFade = 1f; densAnim = densTNorm;
+            return had;
+        }
+        boolean active = false;
+        if (wpFade < 1f) {
+            wpFade = Math.min(1f, wpFade + dt * 2.8f * sm);
+            active = true;
+        }
+        if (Math.abs(densAnim - densTNorm) > 0.0008f) {
+            densAnim += (densTNorm - densAnim) * (1f - (float) Math.exp(-14f * sm * dt));
+            if (Math.abs(densAnim - densTNorm) < 0.0008f) densAnim = densTNorm;
+            active = true;
+        }
+        return active;
+    }
+
+    void ensureWallpaper(String wpId) {
+        String key = (wpId == null ? "sunrise" : wpId) + "_" + (light ? "L" : "D");
+        if (key.equals(glassBgKey)) return;
+        if (glassBgKey.length() > 0) {
+            // Snapshot current wallpaper for smooth cross-dissolve into the new one
+            glassBgPrevCanvas.drawBitmap(glassBg, 0f, 0f, null);
+            wpFade = 0f;
+        }
+        glassBgKey = key;
+        Canvas bc = new Canvas(glassBg);
+
+        if ((Wallpapers.isOfficial(wpId) || Wallpapers.isCustom(wpId)) && appContext != null) {
+            Bitmap next = Wallpapers.decodeFullAsset(appContext, wpId);
+            if (next != null) {
+                Wallpapers.drawCenterCrop(bc, next, 0f, 0f, (float) BW, (float) BH);
+                next.recycle();
+            } else {
+                drawProceduralInto(bc, wpId);
+            }
+        } else {
+            drawProceduralInto(bc, wpId);
+        }
+
+        // 2-pass velvety box blur on compact 640x360 buffer (~4x faster than v5.7 3-pass 960x540)
+        blurInto(glassBg, glassBgBlur, 15);
+        blurInto(glassBgBlur, glassBgBlur, 15);
+        int lift = light ? 0x38FFFFFF : 0x18000000;
+        blurShaderPaintLift(glassBgBlur, lift);
+    }
+
+    private void drawProceduralInto(Canvas bc, String wpId) {
+        int[] stops = Themes.wpGradient(wpId, light);
+        int[] orbs = Themes.wpOrbs(wpId, light);
+        bgPaint.setShader(new LinearGradient(0, 0, BW, BH, stops, new float[]{0f, 0.36f, 0.7f, 1f}, Shader.TileMode.CLAMP));
+        bc.drawRect(0f, 0f, BW, BH, bgPaint);
+        float sx = BW / 640f, sy = BH / 360f;
+        float[] gx = {110f, 520f, 320f, 560f, 40f, 250f};
+        float[] gy = {45f, 75f, 310f, 285f, 220f, 160f};
+        float[] gr = {250f, 270f, 250f, 230f, 210f, 220f};
+        bgPaint.setShader(null);
+        for (int i = 0; i < 6; i++) {
+            int oc = orbs[i % orbs.length];
+            bgPaint.setShader(new RadialGradient(gx[i] * sx, gy[i] * sy, gr[i] * sx,
+                    new int[]{oc, Colors.withAlpha(oc, (int) (((oc >>> 24) & 0xFF) * 0.45f)), Colors.withAlpha(oc, 0)},
+                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+            bc.drawRect(0f, 0f, BW, BH, bgPaint);
+        }
+        bgPaint.setShader(null);
+    }
+
+    /** O(N) exact prefix-sum box blur (separable two passes), zero heap allocation. */
+    private void blurInto(Bitmap src, Bitmap dst, int radius) {
+        if (blurA == null || blurB == null) { blurA = new int[BW * BH]; blurB = new int[BW * BH]; }
+        int w = src.getWidth(), h = src.getHeight();
+        int[] a = blurA, b = blurB;
+        long[] pr = blurPR, pg = blurPG, pb = blurPB;
+        src.getPixels(a, 0, w, 0, 0, w, h);
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            pr[0] = pg[0] = pb[0] = 0L;
+            for (int x = 0; x < w; x++) {
+                int c = a[row + x];
+                pr[x + 1] = pr[x] + ((c >> 16) & 0xFF);
+                pg[x + 1] = pg[x] + ((c >> 8) & 0xFF);
+                pb[x + 1] = pb[x] + (c & 0xFF);
+            }
+            for (int x = 0; x < w; x++) {
+                int x0 = Math.max(0, x - radius), x1 = Math.min(w, x + radius + 1);
+                long n = x1 - x0;
+                int r = (int) ((pr[x1] - pr[x0]) / n), g = (int) ((pg[x1] - pg[x0]) / n), bl = (int) ((pb[x1] - pb[x0]) / n);
+                b[row + x] = 0xFF000000 | (r << 16) | (g << 8) | bl;
+            }
+        }
+        long[] vr = blurVR, vg = blurVG, vb = blurVB;
+        for (int x = 0; x < w; x++) {
+            vr[0] = vg[0] = vb[0] = 0L;
+            for (int y = 0; y < h; y++) {
+                int c = b[y * w + x];
+                vr[y + 1] = vr[y] + ((c >> 16) & 0xFF);
+                vg[y + 1] = vg[y] + ((c >> 8) & 0xFF);
+                vb[y + 1] = vb[y] + (c & 0xFF);
+            }
+            for (int y = 0; y < h; y++) {
+                int y0 = Math.max(0, y - radius), y1 = Math.min(h, y + radius + 1);
+                long n = y1 - y0;
+                int r = (int) ((vr[y1] - vr[y0]) / n), g = (int) ((vg[y1] - vg[y0]) / n), bl = (int) ((vb[y1] - vb[y0]) / n);
+                a[y * w + x] = 0xFF000000 | (r << 16) | (g << 8) | bl;
+            }
+        }
+        dst.setPixels(a, 0, w, 0, 0, w, h);
+    }
+
+    private final Canvas blurLiftCanvasA = new Canvas(glassBgBlur);
+    private void blurShaderPaintLift(Bitmap bmp, int color) {
+        Canvas bc = blurLiftCanvasA;
+        tintPaint.setColor(color);
+        bc.drawRect(0f, 0f, BW, BH, tintPaint);
+    }
+
+    /** 用渐变面积填充绘制平滑折线下方区域（Apple 健康/股票风），零分配。 */
+    void fillChartArea(Canvas c, Path linePath, float l, float t, float r, float b, boolean secondary, Path scratchPath) {
+        if (linePath.isEmpty()) return;
+        scratchPath.set(linePath);
+        scratchPath.lineTo(r, b);
+        scratchPath.lineTo(l, b);
+        scratchPath.close();
+        Paint p = tintPaint; // reuse simple fill paint (restored color after)
+        Shader s = secondary ? areaFillTealShader : areaFillBlueShader;
+        Matrix m = unitMat;
+        m.reset(); m.postScale(r - l, b - t); m.postTranslate(l, t);
+        s.setLocalMatrix(m);
+        p.setShader(s);
+        p.setStyle(Paint.Style.FILL);
+        c.drawPath(scratchPath, p);
+        p.setShader(null);
+    }
+
+    void drawBackground(Canvas c, float driftX, float driftY) {
+        // Calm pre-blurred wallpaper wash (Apple Home/Settings backdrop feel) instead of busy sharp shapes behind text
+        if (glass && !glassBgBlur.isRecycled()) {
+            float m = 18f;
+            rf.set(-m + driftX, -m + driftY, 1280f + m + driftX, 720f + m + driftY);
+            c.drawBitmap(glassBgBlur, null, rf, bmpPaint);
+            tintPaint.setColor(light ? 0x40F5F5FA : 0x38101820);
+            c.drawRect(0f, 0f, 1280f, 720f, tintPaint);
+        } else {
+            c.drawColor(bg);
+        }
+    }
+
+    void drawWallpaperVeil(Canvas c, float driftX, float driftY, int veilArgb) {
+        float m = 18f;
+        rf.set(-m + driftX, -m + driftY, 1280f + m + driftX, 720f + m + driftY);
+        c.drawBitmap(glassBg, null, rf, bmpPaint);
+        if (wpFade < 1f) {
+            float inv = 1f - wpFade;
+            float e = inv * inv * inv;
+            bmpPaint.setAlpha((int) (e * 255f));
+            c.drawBitmap(glassBgPrev, null, rf, bmpPaint);
+            bmpPaint.setAlpha(255);
+        }
+        if ((veilArgb >>> 24) != 0) {
+            tintPaint.setColor(veilArgb);
+            c.drawRect(0f, 0f, 1280f, 720f, tintPaint);
+        }
+    }
+
+    /** 多层柔和漫射阴影（无硬边条带感）。 */
+    private void drawSoftShadow(Canvas c, float l, float t, float r, float b, float rad) {
+        shadowPaint.setColor(light ? 0x1A101018 : 0x38101018);
+        rf.set(l, t + 4f, r, b + 10f);
+        c.drawRoundRect(rf, rad + 4f, rad + 4f, shadowPaint);
+    }
+
+    private void applyBlurShaderMatrix(Paint paint, float l, float t, float r, float b) {
+        float cw = r - l, ch = b - t;
+        float sw = cw * 1.04f / 1280f * BW, sh = ch * 1.04f / 720f * BH;
+        float sl = (l - cw * 0.02f) / 1280f * BW, st = (t - ch * 0.02f) / 720f * BH;
+        shaderMat.reset();
+        shaderMat.postScale(cw / Math.max(1f, sw), ch / Math.max(1f, sh));
+        shaderMat.postTranslate(l - sl * (cw / Math.max(1f, sw)), t - st * (ch / Math.max(1f, sh)));
+        Shader bsh = paint.getShader();
+        if (bsh != null) bsh.setLocalMatrix(shaderMat);
+    }
+
+    void drawGlassSurface(Canvas c, float l, float t, float r, float b, float rad, float intensity) {
+        drawSoftShadow(c, l, t, r, b, rad);
+
+        rf.set(l, t, r, b);
+        // Single pure Gaussian-frosted backdrop (no cross-blur ghosting) + density-controlled tint
+        applyBlurShaderMatrix(blurShaderPaint, l, t, r, b);
+        c.drawRoundRect(rf, rad, rad, blurShaderPaint);
+
+        float curDens = densAnim < 0f ? densTNorm : densAnim;
+        float tintA = glassTintAlpha(curDens, light);
+        tintPaint.setColor((light ? 0x00FFFFFF : 0x001A1E2B) | (alphaByte(tintA) << 24));
+        c.drawRoundRect(rf, rad, rad, tintPaint);
+
+        // Single clean refractive rim + delicate top sheen (cuts ~6 translucent overdraw passes per card)
+        if (glassHighlight > 0) {
+            setUnitRectShader(sheenPaint, sheenShader, l, t, r, b, unitMat);
+            c.drawRoundRect(rf, rad, rad, sheenPaint);
+            sheenPaint.setShader(null);
+
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setShader(rimShader);
+            rimPaint.setStrokeWidth(1.2f + 0.8f * (glassHighlight / 100f));
+            c.drawRoundRect(rf, rad, rad, rimPaint);
+            rimPaint.setShader(null);
+            rimPaint.setStyle(Paint.Style.FILL);
+        }
+    }
+
+    /** 正圆形真液态玻璃镜头（用于 iOS 27 悬浮返回按钮）。 */
+    void drawGlassCircle(Canvas c, float cx, float cy, float r) {
+        float hf = glassHighlight / 100f;
+        shadowPaint.setColor(light ? 0x1A101018 : 0x38101018);
+        c.drawCircle(cx, cy + r * 0.16f, r + 2f, shadowPaint);
+        shadowPaint.setColor(light ? 0x12101018 : 0x22101018);
+        c.drawCircle(cx, cy + r * 0.28f, r + 4f, shadowPaint);
+
+        applyBlurShaderMatrix(blurShaderPaint, cx - r, cy - r, cx + r, cy + r);
+        c.drawCircle(cx, cy, r, blurShaderPaint);
+        float curDens = densAnim < 0f ? densTNorm : densAnim;
+
+        float tintA = glassTintAlpha(curDens, light) + 0.08f;
+        tintPaint.setColor((light ? 0x00FFFFFF : 0x001A1E2B) | (alphaByte(tintA) << 24));
+        c.drawCircle(cx, cy, r, tintPaint);
+
+        setUnitRectShader(sheenPaint, sheenShader, cx - r, cy - r, cx + r, cy + r, unitMat);
+        c.drawCircle(cx, cy, r, sheenPaint);
+        sheenPaint.setShader(null);
+
+        if (glassHighlight > 0) {
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setShader(null);
+            rimPaint.setColor(Colors.withAlpha(0xFFFFFFFF, (int) (hf * 220f)));
+            rimPaint.setStrokeWidth(1.6f + hf * 1.2f);
+            c.drawCircle(cx, cy, r - 0.8f, rimPaint);
+            rimPaint.setStyle(Paint.Style.FILL);
+            tintPaint.setColor(Colors.withAlpha(0xFFFFFFFF, (int) (hf * 245f)));
+            glintRf.set(cx - r * 0.52f, cy - r + 2.2f, cx + r * 0.52f, cy - r + 4f);
+            c.drawRoundRect(glintRf, 0.9f, 0.9f, tintPaint);
+        }
+        rimPaint.setStyle(Paint.Style.STROKE);
+        rimPaint.setStrokeWidth(1f);
+        rimPaint.setColor(light ? 0x1E000000 : 0x22FFFFFF);
+        c.drawCircle(cx, cy, r + 0.4f, rimPaint);
+        rimPaint.setStyle(Paint.Style.FILL);
+    }
+
+    private boolean sampleBaked = false;
+    void drawGlassSamplePreview(Canvas c, CanvasKit k, float x, float y, float w, float h, int densityPct, int highlightPct) {
+        if (!sampleBaked) {
+            sampleBg = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
+            sampleBgBlur = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
+            sampleBgBlurHeavy = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
+            Canvas sc = new Canvas(sampleBg);
+            sc.save();
+            sc.scale(BW / 640f, BH / 360f);
+            bgPaint.setShader(new LinearGradient(0, 0, 640, 360,
+                    new int[]{0xFF4F8CFF, 0xFF8B5CF6, 0xFFF59E0B, 0xFFEC4899}, new float[]{0f, 0.35f, 0.7f, 1f}, Shader.TileMode.CLAMP));
+            sc.drawRect(0, 0, BW, BH, bgPaint);
+            bgPaint.setShader(null);
+            bgPaint.setColor(0xFF10B981); sc.drawCircle(110f, 170f, 85f, bgPaint);
+            bgPaint.setColor(0xFFFB7185); sc.drawCircle(255f, 120f, 78f, bgPaint);
+            bgPaint.setColor(0xFFFDE047); sc.drawRoundRect(330f, 60f, 490f, 215f, 24f, 24f, bgPaint);
+            bgPaint.setColor(0xFF1E3A8A); sc.drawCircle(520f, 235f, 92f, bgPaint);
+            bgPaint.setColor(0xFFFFFFFF);
+            sc.drawRoundRect(40f, 265f, 600f, 292f, 13f, 13f, bgPaint);
+            sc.restore();
+            bgPaint.setShader(null);
+            blurInto(sampleBg, sampleBgBlur, 10);
+            blurInto(sampleBg, sampleBgBlurHeavy, 22);
+            sampleBaked = true;
+        }
+
+        sampleShowX = x; sampleShowY = y; sampleShowW = w; sampleShowH = h;
+        int os = c.save();
+        rf.set(x, y, x + w, y + h);
+        clipPath.reset();
+        clipPath.addRoundRect(rf, 22f, 22f, Path.Direction.CW);
+        c.clipPath(clipPath);
+        rf.set(x, y, x + w, y + h);
+        c.drawBitmap(sampleBg, null, rf, bmpPaint);
+
+        float densT = (densityPct - 20f) / 75f;
+        float tintA = (light ? 0.13f : 0.18f) + densT * (light ? 0.75f : 0.66f);
+        int tintCol = (light ? 0x00FFFFFF : 0x001A1E2B) | (alphaByte(tintA) << 24);
+        int heavyA = (int) (densT * 245f);
+
+        drawSampleGlassRect(c, x + 24f, y + 24f, x + w * 0.56f, y + h - 24f, 26f, tintCol, highlightPct, heavyA);
+
+        float colCx = (x + w * 0.56f + x + w - 24f) * 0.5f;
+        drawSampleGlassCircle(c, colCx, y + h * 0.38f, Math.min(46f, h * 0.25f), tintCol, highlightPct, heavyA);
+
+        float px0 = x + w * 0.56f + 22f, px1 = x + w - 28f, py0 = y + h * 0.66f, py1 = py0 + 42f;
+        drawSampleGlassRect(c, px0, py0, px1, py1, 21f, tintCol, highlightPct, heavyA);
+
+        c.restoreToCount(os);
+        k.strokeRound(c, x, y, x + w, y + h, 22f, light ? 0x22000000 : 0x22FFFFFF, 1f);
+    }
+
+    private float sampleShowX, sampleShowY, sampleShowW, sampleShowH;
+    private final RectF sampleSrc = new RectF();
+
+    private void mapSampleSrc(float l, float t, float r, float b) {
+        float sx = sampleShowW == 0f ? 1f : BW / sampleShowW;
+        float sy = sampleShowH == 0f ? 1f : BH / sampleShowH;
+        sampleSrc.set((l - sampleShowX) * sx, (t - sampleShowY) * sy, (r - sampleShowX) * sx, (b - sampleShowY) * sy);
+    }
+
+    private void drawSampleGlassRect(Canvas c, float l, float t, float r, float b, float rad, int tintCol, int hpct, int heavyA) {
+        int save = c.save();
+        rf.set(l, t, r, b);
+        clipPath.reset();
+        clipPath.addRoundRect(rf, rad, rad, Path.Direction.CW);
+        c.clipPath(clipPath);
+        mapSampleSrc(l, t, r, b);
+        srcInt.set((int) sampleSrc.left, (int) sampleSrc.top, (int) sampleSrc.right, (int) sampleSrc.bottom);
+        c.drawBitmap(sampleBgBlur, srcInt, rf, bmpPaint);
+        heavyPaint.setAlpha(heavyA);
+        c.drawBitmap(sampleBgBlurHeavy, srcInt, rf, heavyPaint);
+        heavyPaint.setAlpha(255);
+        tintPaint.setColor(tintCol);
+        c.drawRect(l, t, r, b, tintPaint);
+        setUnitRectShader(sheenPaint, sheenShader, l, t, r, b, unitMat);
+        c.drawRect(l, t, r, b, sheenPaint);
+        sheenPaint.setShader(null);
+        c.restoreToCount(save);
+        drawSampleRim(c, l, t, r, b, rad, hpct);
+    }
+
+    private void drawSampleGlassCircle(Canvas c, float cx, float cy, float rad, int tintCol, int hpct, int heavyA) {
+        int save = c.save();
+        clipPath.reset();
+        clipPath.addCircle(cx, cy, rad, Path.Direction.CW);
+        c.clipPath(clipPath);
+        mapSampleSrc(cx - rad, cy - rad, cx + rad, cy + rad);
+        srcInt.set((int) sampleSrc.left, (int) sampleSrc.top, (int) sampleSrc.right, (int) sampleSrc.bottom);
+        rf.set(cx - rad, cy - rad, cx + rad, cy + rad);
+        c.drawBitmap(sampleBgBlur, srcInt, rf, bmpPaint);
+        heavyPaint.setAlpha(heavyA);
+        c.drawBitmap(sampleBgBlurHeavy, srcInt, rf, heavyPaint);
+        heavyPaint.setAlpha(255);
+        tintPaint.setColor(tintCol);
+        c.drawRect(cx - rad, cy - rad, cx + rad, cy + rad, tintPaint);
+        c.restoreToCount(save);
+        if (hpct > 0) {
+            float hf = hpct / 100f;
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setColor(Colors.withAlpha(0xFFFFFFFF, (int) (hf * 235f)));
+            rimPaint.setStrokeWidth(1.5f + hf * 2.5f);
+            c.drawCircle(cx, cy, rad, rimPaint);
+            rimPaint.setStyle(Paint.Style.FILL);
+        }
+    }
+
+    private void drawSampleRim(Canvas c, float l, float t, float r, float b, float rad, int hpct) {
+        if (hpct <= 0) return;
+        float hf = hpct / 100f;
+        rimPaint.setShader(null);
+        rimPaint.setStyle(Paint.Style.STROKE);
+        rimPaint.setColor(Colors.withAlpha(0xFFFFFFFF, (int) (hf * 225f)));
+        rimPaint.setStrokeWidth(1.4f + hf * 1.8f);
+        rf.set(l, t, r, b);
+        c.drawRoundRect(rf, rad, rad, rimPaint);
+        rimPaint.setStyle(Paint.Style.FILL);
+        tintPaint.setColor(Colors.withAlpha(0xFFFFFFFF, (int) (hf * 245f)));
+        glintRf.set(l + rad * 0.7f, t + 2f, r - rad * 0.7f, t + 4.2f);
+        c.drawRoundRect(glintRf, 1.1f, 1.1f, tintPaint);
+    }
+
+    void release() {
+        if (!glassBg.isRecycled()) glassBg.recycle();
+        if (!glassBgPrev.isRecycled()) glassBgPrev.recycle();
+        if (!glassBgBlur.isRecycled()) glassBgBlur.recycle();
+        if (sampleBg != null && !sampleBg.isRecycled()) sampleBg.recycle();
+        if (sampleBgBlur != null && !sampleBgBlur.isRecycled()) sampleBgBlur.recycle();
+        if (sampleBgBlurHeavy != null && !sampleBgBlurHeavy.isRecycled()) sampleBgBlurHeavy.recycle();
+        blurA = null; blurB = null;
+    }
+}
