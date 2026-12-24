@@ -1,0 +1,31 @@
+# Build artifacts
+*.apk
+*.idsig
+/build-*
+/.build-*
+/.build-work/
+build/
+
+# IDE / local config
+.idea/
+*.iml
+local.properties
+.DS_Store
+
+# Signing (never commit private keystores)
+*.jks
+*.keystore
+*.pem
+*.p12
+*.pfx
+*.key
+keystore-info.txt
+release-keys/
+
+# Misc
+*.log
+*.tmp
+*.bak
+test-artifacts/
+.vscode/
+.diagnostic-test-work/
