@@ -28,10 +28,12 @@ public class DiagnosticShareProvider extends ContentProvider {
             File f = new File(raw).getCanonicalFile();
             File base1 = getContext().getExternalFilesDir("diagnostics");
             File base2 = new File(getContext().getFilesDir(), "diagnostics/exported");
+            File base3 = new File(getContext().getFilesDir(), "updates");
             String p = f.getCanonicalPath();
-            boolean inside = (base1 != null && p.startsWith(base1.getCanonicalPath() + File.separator))
-                    || (base2 != null && p.startsWith(base2.getCanonicalPath() + File.separator));
-            if (!inside || !p.endsWith(".zip") || !f.isFile()) throw new FileNotFoundException("outside diagnostics dir");
+            boolean insideZip = ((base1 != null && p.startsWith(base1.getCanonicalPath() + File.separator))
+                    || (base2 != null && p.startsWith(base2.getCanonicalPath() + File.separator))) && p.endsWith(".zip");
+            boolean insideApk = base3 != null && p.startsWith(base3.getCanonicalPath() + File.separator) && p.endsWith(".apk");
+            if ((!insideZip && !insideApk) || !f.isFile()) throw new FileNotFoundException("outside allowed dirs");
             return f;
         } catch (Exception e) {
             throw new FileNotFoundException("rejected uri");
@@ -39,7 +41,10 @@ public class DiagnosticShareProvider extends ContentProvider {
     }
 
     @Override public boolean onCreate() { return true; }
-    @Override public String getType(Uri uri) { return "application/zip"; }
+    @Override public String getType(Uri uri) {
+        String p = uri.getPath();
+        return (p != null && p.endsWith(".apk")) ? "application/vnd.android.package-archive" : "application/zip";
+    }
 
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
         try {

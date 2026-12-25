@@ -150,6 +150,7 @@ public class MainActivity extends Activity {
         if (!exportInProgress) startExport(null);
     }
 
+    Palette paletteInstance() { return palette; }
     FrameLayout hudContainer() { return hudLayer; }
     GuardState currentGuardState() { return latestGuardState; }
     String lastFeedbackMessage() { return lastFeedback == null ? "" : lastFeedback; }

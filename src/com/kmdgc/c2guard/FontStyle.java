@@ -2,18 +2,25 @@ package com.kmdgc.c2guard;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.AbsoluteSizeSpan;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.MetricAffectingSpan;
+
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 
 /**
- * 中英文分层字号 / 颜色 / 英文家族自定义引擎：
- * - 按三级界面独立设置：1=主页（仪表盘与主页浮层）、2=二级菜单（设置分类列表与壁纸中心）、
- *   3=三级菜单（参数编辑详情、白名单/报告页与安全诊断面板/确认弹窗）。
- * - 中文与英文/数字独立调整字号偏移、字体颜色；英文另可选字体家族（默认粗黑 / 系统原生 / 等宽代码）。
- * - 颜色提供 10 档且浅深双主题自动映射高对比色阶，未选色（def）保留原语义色。
+ * 中英文分层字号 / 颜色 / 字体样式自定义引擎（第 5 项增强版）：
+ * - 按三级界面独立设置：1=主页, 2=二级菜单, 3=三级菜单与诊断面板。
+ * - 字号：连续滑条偏移 -4..+8（兼容旧 p0/m2/p2/p4 字符串）；颜色：主题默认、旧预设名或 #RRGGBB 调色盘自定义色。
+ * - 调色盘/字号编辑器实时预览：previewMap 内存覆盖表，预览只改内存并 VERSION++，OK 才写盘，BACK 一键清空还原。
+ * - 深色模式自定义 hex 颜色自动做低明度提亮保护，保证文字对比清晰。
  */
 final class FontStyle {
     static final String[] COLOR_VALUES = {"def", "ink", "navy", "teal", "green", "amber", "orange", "red", "purple", "brown"};
@@ -24,12 +31,27 @@ final class FontStyle {
     static final String[] SIZE_VALUES = {"p0", "m2", "p2", "p4"};
     static final String[] SIZE_LABELS = {"标准（默认大小）", "紧凑（小 2 号）", "放大（大 2 号）", "特大（大 4 号）"};
 
-    static final String[] LATIN_FONT_VALUES = {"tv_sans", "system_sans", "mono"};
-    static final String[] LATIN_FONT_LABELS = {"粗黑体（默认）", "系统原生黑体", "等宽代码字"};
+    static final String[] LATIN_FONT_VALUES = {"tv_sans", "system_sans", "mono", "serif", "serif_mono", "condensed"};
+    static final String[] LATIN_FONT_LABELS = {"电视粗黑体（默认）", "系统原生黑体", "等宽代码字", "衬线罗马体", "等宽衬线体", "窄体黑体"};
 
+    static final String[] CJK_STYLE_VALUES = {"default", "medium", "bold", "italic"};
+    static final String[] CJK_STYLE_LABELS = {"跟随界面字重（默认）", "柔和半粗体", "醒目加粗体", "斜体黑体"};
+
+    static final String[] LAT_STYLE_VALUES = {"normal", "italic", "bold", "bold_italic"};
+    static final String[] LAT_STYLE_LABELS = {"常规字重（默认）", "斜体", "加粗体", "加粗斜体"};
+
+    /** 调色盘 4×4 预设：第 0 个为主题默认（def），其余 15 个精选高辨识度色 */
+    static final String[] PALETTE_PRESETS = {
+            "def",
+            "#111114", "#0F3D6E", "#0E7490", "#15803D",
+            "#B45309", "#C2410C", "#B91C1C", "#BE185D",
+            "#6D28D9", "#4338CA", "#0369A1", "#0F766E",
+            "#5C4033", "#475569", "#DB2777"
+    };
+
+    private static final Map<String, String> previewMap = new HashMap<>();
     private static volatile int VERSION = 1;
     private static boolean listenerInit = false;
-    private static int cachedVer = -1;
 
     // SharedPreferences 对监听器只持弱引用，必须用静态强引用字段持有，否则 GC 后监听器失效
     private static SharedPreferences.OnSharedPreferenceChangeListener prefListener;
@@ -58,60 +80,147 @@ final class FontStyle {
 
     static int version() { return VERSION; }
 
-    private static String k(int level, String part) {
-        return "fs_l" + level + "_" + part;
+    static void setPreviewValue(String key, String value) {
+        synchronized (previewMap) { previewMap.put(key, value); }
+        VERSION++;
     }
+
+    static void clearPreviewValues() {
+        synchronized (previewMap) { previewMap.clear(); }
+        VERSION++;
+    }
+
+    /** 统一读取入口：优先内存预览值，其次 SharedPreferences 持久化值（内存 HashMap 读取微秒级）。 */
+    private static String val(Context ctx, String key, String def) {
+        synchronized (previewMap) {
+            String pv = previewMap.get(key);
+            if (pv != null) return pv;
+        }
+        return ctx != null ? sp(ctx).getString(key, def) : def;
+    }
+
+    static String valOf(Context ctx, String key, String def) { return val(ctx, key, def); }
+
+    private static String k(int level, String part) { return "fs_l" + level + "_" + part; }
 
     private static SharedPreferences sp(Context ctx) {
         return ctx.getApplicationContext().getSharedPreferences(UiConfig.PREFS_NAME, Context.MODE_PRIVATE);
     }
 
     static boolean hasOverride(Context ctx, int level) {
-        if (ctx == null || level < 1 || level > 3) return false;
-        SharedPreferences s = sp(ctx); // SharedPreferences 读内存 HashMap，直接实时读取无任何缓存过期风险
-        return !"p0".equals(s.getString(k(level, "cjk_size"), "p0"))
-                || !"p0".equals(s.getString(k(level, "lat_size"), "p0"))
-                || !"def".equals(s.getString(k(level, "cjk_color"), "def"))
-                || !"def".equals(s.getString(k(level, "lat_color"), "def"))
-                || !"tv_sans".equals(s.getString(k(level, "lat_font"), "tv_sans"));
+        if (level < 1 || level > 3) return false;
+        String[] parts = {"cjk_size", "lat_size", "cjk_color", "lat_color", "lat_font", "cjk_style", "lat_style"};
+        String[] defs = {"0", "0", "def", "def", "tv_sans", "default", "normal"};
+        synchronized (previewMap) {
+            for (String part : parts) {
+                if (previewMap.containsKey(k(level, part))) return true;
+            }
+        }
+        if (ctx == null) return false;
+        SharedPreferences s = sp(ctx);
+        for (int i = 0; i < parts.length; i++) {
+            String cur = s.getString(k(level, parts[i]), defs[i]);
+            if (i == 0 || i == 1) {
+                if (deltaForSizeValue(cur) != 0f) return true;
+            } else if (!defs[i].equals(cur)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static float sizeDelta(Context ctx, int level, boolean cjk) {
-        String v = sp(ctx).getString(k(level, cjk ? "cjk_size" : "lat_size"), "p0");
-        if ("m2".equals(v)) return -2f;
-        if ("p2".equals(v)) return 2f;
-        if ("p4".equals(v)) return 4f;
-        return 0f;
+        return deltaForSizeValue(val(ctx, k(level, cjk ? "cjk_size" : "lat_size"), "0"));
     }
 
     static float deltaForSizeValue(String v) {
+        if (v == null) return 0f;
         if ("m2".equals(v)) return -2f;
         if ("p2".equals(v)) return 2f;
         if ("p4".equals(v)) return 4f;
-        return 0f;
+        if ("m4".equals(v)) return -4f;
+        if ("p0".equals(v) || "def".equals(v)) return 0f;
+        try { return Float.parseFloat(v); } catch (Exception e) { return 0f; }
     }
 
-    static int colorValue(Context ctx, int level, boolean cjk, int fallback, boolean light) {
-        String key = sp(ctx).getString(k(level, cjk ? "cjk_color" : "lat_color"), "def");
-        for (int i = 1; i < COLOR_VALUES.length; i++) {
-            if (COLOR_VALUES[i].equals(key)) return light ? COLOR_LIGHT[i] : COLOR_DARK[i];
+    /** 深色模式自定义 hex 亮度保护：明度过暗时提亮到可读区间并略降饱和，返回实际使用的 ARGB。 */
+    private static int applyReadabilityGuard(int argb, boolean light) {
+        if (light) return argb;
+        float[] hsv = new float[3];
+        Color.colorToHSV(argb, hsv);
+        boolean changed = false;
+        if (hsv[2] < 0.62f) { hsv[2] = 0.72f; hsv[1] *= 0.8f; changed = true; }
+        if (changed) {
+            hsv[1] = Math.max(0f, Math.min(1f, hsv[1]));
+            return Color.HSVToColor(hsv) | 0xFF000000;
         }
-        return fallback;
+        return argb | 0xFF000000;
     }
 
-    /** 解析颜色选择器的真实色块颜色（def 返回 0 表示跟随当前主题色） */
+    private static int parseHex(String hex) {
+        try {
+            return Color.parseColor(hex) | 0xFF000000;
+        } catch (Throwable t) {
+            return 0xFF007AFF;
+        }
+    }
+
+    /** 色板圆点 / 预览色块解析：def 返回 0 表示跟随主题色，支持旧预设名与 #RRGGBB。 */
     static int swatchColor(String value, boolean light) {
+        if (value == null) return 0;
         for (int i = 1; i < COLOR_VALUES.length; i++) {
             if (COLOR_VALUES[i].equals(value)) return light ? COLOR_LIGHT[i] : COLOR_DARK[i];
         }
+        if (value.startsWith("#")) return applyReadabilityGuard(parseHex(value), light);
         return 0;
     }
 
+    /** 非默认自定义文字色（def 时返回 0，供原生 Spannable 判断是否需要叠加颜色 Span）。 */
+    static int customColorOrZero(Context ctx, int level, boolean cjk, boolean light) {
+        String cv = val(ctx, k(level, cjk ? "cjk_color" : "lat_color"), "def");
+        int sw = swatchColor(cv, light);
+        return sw != 0 ? sw : 0;
+    }
+
+    static int colorValue(Context ctx, int level, boolean cjk, int fallback, boolean light) {
+        String key = val(ctx, k(level, cjk ? "cjk_color" : "lat_color"), "def");
+        if (key == null || "def".equals(key)) return fallback;
+        int sw = swatchColor(key, light);
+        return sw != 0 ? sw : fallback;
+    }
+
     static Typeface latinTypeface(Context ctx, int level, int weight) {
-        String v = sp(ctx).getString(k(level, "lat_font"), "tv_sans");
-        if ("system_sans".equals(v)) return Typeface.create("sans-serif", weight >= 1 ? Typeface.BOLD : Typeface.NORMAL);
-        if ("mono".equals(v)) return Typeface.create("monospace", weight >= 1 ? Typeface.BOLD : Typeface.NORMAL);
+        String v = val(ctx, k(level, "lat_font"), "tv_sans");
+        String latStyle = val(ctx, k(level, "lat_style"), "normal");
+        int st = styleFlag(latStyle, weight);
+        if ("system_sans".equals(v)) return Typeface.create("sans-serif", st);
+        if ("mono".equals(v)) return Typeface.create("monospace", st);
+        if ("serif".equals(v)) return Typeface.create("serif", st);
+        if ("serif_mono".equals(v)) return Typeface.create("serif-monospace", st);
+        if ("condensed".equals(v)) return Typeface.create("sans-serif-condensed", st);
+        // 默认电视粗黑体：非斜体走内置字重文件；斜体/加粗斜体基于内置字重叠加倾斜样式
+        if ("italic".equals(latStyle) || "bold_italic".equals(latStyle)) {
+            return Typeface.create(UiTokens.typeface(2), Typeface.ITALIC);
+        }
         return UiTokens.typeface(weight);
+    }
+
+    private static int styleFlag(String latStyle, int weight) {
+        if ("italic".equals(latStyle)) return Typeface.ITALIC;
+        if ("bold".equals(latStyle)) return Typeface.BOLD;
+        if ("bold_italic".equals(latStyle)) return Typeface.BOLD_ITALIC;
+        return weight >= 1 ? Typeface.BOLD : Typeface.NORMAL;
+    }
+
+    static Typeface cjkTypeface(Context ctx, int level, int weight) {
+        String cs = val(ctx, k(level, "cjk_style"), "default");
+        if ("medium".equals(cs)) return UiTokens.typeface(0);
+        if ("bold".equals(cs) || "italic".equals(cs)) return UiTokens.typeface(2);
+        return UiTokens.typeface(weight);
+    }
+
+    static float cjkSkewX(Context ctx, int level) {
+        return "italic".equals(val(ctx, k(level, "cjk_style"), "default")) ? -0.22f : 0f;
     }
 
     /** 中英文分段判定：汉字、中文全角标点与弯引号归中文，ASCII 字母数字与单位符号归英文 */
@@ -124,13 +233,28 @@ final class FontStyle {
         return false;
     }
 
-    /** 原生 TextView/Button：用 Spannable 给中文与英文分别叠加字号、颜色（未覆盖的 span 不添加，保留默认样式） */
+    private static final class FontRunSpan extends MetricAffectingSpan {
+        private final Typeface tf;
+        private final float skew;
+        FontRunSpan(Typeface tf, float skew) { this.tf = tf; this.skew = skew; }
+        @Override public void updateDrawState(android.text.TextPaint ds) { apply(ds); }
+        @Override public void updateMeasureState(android.text.TextPaint ds) { apply(ds); }
+        private void apply(android.text.TextPaint ds) {
+            if (tf != null) ds.setTypeface(tf);
+            ds.setTextSkewX(skew);
+        }
+    }
+
+    /** 原生 TextView/Button：Spannable 叠加中英文独立字号、颜色、字体家族与斜体（skew）。 */
     static CharSequence spannableFor(Context ctx, CharSequence text, int level, float canvasSize, boolean light) {
         if (text == null || text.length() == 0 || !hasOverride(ctx, level)) return text;
         String s = text.toString();
         SpannableString sp = new SpannableString(s);
         int n = s.length(), i = 0;
         float density = ctx.getResources().getDisplayMetrics().scaledDensity;
+        String latFont = val(ctx, k(level, "lat_font"), "tv_sans");
+        String latStyle = val(ctx, k(level, "lat_style"), "normal");
+        String cjkStyle = val(ctx, k(level, "cjk_style"), "default");
         while (i < n) {
             boolean cjk = isCjkChar(s.charAt(i));
             int j = i + 1;
@@ -141,16 +265,67 @@ final class FontStyle {
                 int px = Math.round(spVal * density);
                 sp.setSpan(new AbsoluteSizeSpan(px, false), i, j, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
-            String ck = sp(ctx).getString(k(level, cjk ? "cjk_color" : "lat_color"), "def");
-            for (int ci = 1; ci < COLOR_VALUES.length; ci++) {
-                if (COLOR_VALUES[ci].equals(ck)) {
-                    sp.setSpan(new ForegroundColorSpan(light ? COLOR_LIGHT[ci] : COLOR_DARK[ci]), i, j, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    break;
-                }
+            int cc = customColorOrZero(ctx, level, cjk, light);
+            if (cc != 0) {
+                sp.setSpan(new ForegroundColorSpan(cc), i, j, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            Typeface runTf = null;
+            float runSkew = 0f;
+            if (cjk) {
+                if (!"default".equals(cjkStyle)) runTf = cjkTypeface(ctx, level, 1);
+                runSkew = cjkSkewX(ctx, level);
+            } else {
+                if (!"tv_sans".equals(latFont) || !"normal".equals(latStyle)) runTf = latinTypeface(ctx, level, 1);
+                runSkew = 0f;
+            }
+            if (runTf != null || runSkew != 0f) {
+                sp.setSpan(new FontRunSpan(runTf, runSkew), i, j, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             i = j;
         }
         return sp;
+    }
+
+    static void resetToDefaults(SharedPreferences sp) {
+        if (sp == null) return;
+        SharedPreferences.Editor ed = sp.edit();
+        for (int lv = 1; lv <= 3; lv++) {
+            String pk = "fs_l" + lv + "_";
+            ed.putString(pk + "cjk_size", "0").putString(pk + "lat_size", "0")
+              .putString(pk + "cjk_color", "def").putString(pk + "lat_color", "def")
+              .putString(pk + "lat_font", "tv_sans").putString(pk + "cjk_style", "default")
+              .putString(pk + "lat_style", "normal");
+        }
+        ed.apply();
+        clearPreviewValues();
+    }
+
+    /** 在预设色板数组中定位 hex / def 的下标（找不到返回 -1，用于滑条与色板网格双向同步）。 */
+    static int paletteIndexOf(String value) {
+        if (value == null) return -1;
+        String u = value.toUpperCase(Locale.ROOT);
+        for (int i = 0; i < PALETTE_PRESETS.length; i++) {
+            if (PALETTE_PRESETS[i].equalsIgnoreCase(u) || PALETTE_PRESETS[i].equals(value)) return i;
+        }
+        return -1;
+    }
+
+    /** 把存储值（def / #hex / 旧预设名）解析成 HSV，供打开调色盘时初始化滑条与 2D 色板游标。 */
+    static float[] initialHsv(String value, boolean light) {
+        int rgb = 0;
+        if (value != null && value.startsWith("#")) rgb = parseHex(value);
+        else if (value != null && !"def".equals(value)) {
+            int sw = swatchColor(value, light);
+            if (sw != 0) rgb = sw;
+        }
+        if (rgb == 0) return new float[]{205f, 70f, 65f}; // 默认未选色时给一个清亮蓝起始 HSV 方便微调
+        float[] hsv = new float[3];
+        Color.colorToHSV(rgb, hsv);
+        hsv[0] = Math.round(hsv[0]);
+        hsv[1] = Math.round(hsv[1] * 100f);
+        hsv[2] = Math.round(hsv[2] * 100f);
+        if (hsv[2] < 20f) hsv[2] = 20f;
+        return hsv;
     }
 
     private FontStyle() {}

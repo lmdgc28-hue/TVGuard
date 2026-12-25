@@ -29,7 +29,7 @@ final class CanvasKit {
         p.setShader(null); p.setAlpha(255); p.setStyle(Paint.Style.FILL);
         p.setStrokeWidth(1f); p.setStrokeCap(Paint.Cap.BUTT); p.setStrokeJoin(Paint.Join.MITER);
         tp.setShader(null); tp.setAlpha(255); tp.setStyle(Paint.Style.FILL);
-        tp.setLetterSpacing(0f); tp.setFontFeatureSettings(null);
+        tp.setLetterSpacing(0f); tp.setFontFeatureSettings(null); tp.setTextSkewX(0f);
         tp.setTextAlign(Paint.Align.LEFT); tp.setTypeface(pal.tfRegular); tp.setTextSize(14f);
         tp.setColor(0xFF000000);
     }
@@ -91,6 +91,7 @@ final class CanvasKit {
         tp.setShader(null); tp.setAlpha(255); tp.setStyle(Paint.Style.FILL);
         tp.setTextSize(size); tp.setColor(color);
         tp.setTypeface(UiTokens.typeface(weight));
+        tp.setTextSkewX(0f);
         tp.setFontFeatureSettings(digits ? "tnum" : null);
         tp.setLetterSpacing(digits ? -0.01f : 0f);
     }
@@ -113,7 +114,8 @@ final class CanvasKit {
         tp.setTextSize(Math.max(10f, size + d));
         tp.setColor(cjk ? FontStyle.colorValue(pal.appContext, fontLevel, true, color, pal.light)
                         : FontStyle.colorValue(pal.appContext, fontLevel, false, color, pal.light));
-        tp.setTypeface(cjk ? UiTokens.typeface(weight) : FontStyle.latinTypeface(pal.appContext, fontLevel, weight));
+        tp.setTypeface(cjk ? FontStyle.cjkTypeface(pal.appContext, fontLevel, weight) : FontStyle.latinTypeface(pal.appContext, fontLevel, weight));
+        tp.setTextSkewX(cjk ? FontStyle.cjkSkewX(pal.appContext, fontLevel) : 0f);
         tp.setLetterSpacing(0f);
     }
 

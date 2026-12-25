@@ -36,6 +36,7 @@ final class SettingsState {
         void openDiagnosticsPage(int page);
         void openSettingsSearch();
         void requestReport();
+        void openUpdateChecker();
         float animSpeedMul(); // 1000 = 基础档瞬时吸附；否则为速度倍率（慢0.6 / 中1.0 / 快1.8）
         android.content.Context context();
     }
@@ -51,6 +52,8 @@ final class SettingsState {
     // Level 3 editor
     Params.Spec editParam = null;
     int editIntVal = 0;
+    int editH = 205, editS = 70, editV = 65, colorZone = 0, editPresetIdx = 0;
+    String editColorVal = "def";
     int choiceIdx = 0, choiceScroll = 0;
     boolean saving = false;
     String editError = "";
@@ -90,7 +93,7 @@ final class SettingsState {
 
     // Global unified selection & scroll animations (ticked in tick(), drawn by SettingsRenderer)
     float itemSelY = -1f, catSelY = -1f, wpFocusCx = -1f, wpFocusCy = -1f, wpTabX = -1f;
-    float choiceSelY = -1f, wlSelY = -1f, editValAnim = -1f, itemScrollAnim = -1f, cardFocusX = -1f, upBtnAnim = -1f;
+    float choiceSelY = -1f, wlSelY = -1f, editValAnim = -999f, itemScrollAnim = -1f, cardFocusX = -1f, upBtnAnim = -1f;
     float layoutGroupTop = 222f, layoutRowH = 64f, layoutStep = 64f;
     final float[] toggleAnims = new float[16];
     private long lastAnimMs = 0L, lastRepeatAt = 0L;
@@ -235,13 +238,13 @@ final class SettingsState {
                 else choiceSelY = approachPx(choiceSelY, tcy, 18f * sm, dt);
                 if (Math.abs(choiceSelY - tcy) > 0.3f) active = true;
                 lastChoiceScroll = choiceScroll;
-            } else if (editParam.type == Params.T_INT) {
-                if (editValAnim < 0f || instant) editValAnim = editIntVal;
+            } else if (editParam.type == Params.T_INT || editParam.type == Params.T_FSIZE) {
+                if (editValAnim < -900f || instant) editValAnim = editIntVal;
                 else editValAnim = approachPx(editValAnim, editIntVal, 22f * sm, dt, 0.02f);
                 if (Math.abs(editValAnim - editIntVal) > 0.02f) active = true;
             }
         } else {
-            choiceSelY = -1f; editValAnim = -1f; lastChoiceScroll = -1;
+            choiceSelY = -1f; editValAnim = -999f; lastChoiceScroll = -1;
         }
 
         // 3. Whitelist
@@ -578,6 +581,74 @@ final class SettingsState {
                     h.clickSound();
                     return true;
                 }
+            } else if (p.type == Params.T_FSIZE) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    int delta = keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? p.step : -p.step;
+                    editIntVal = clamp(editIntVal + delta, p.min, p.max);
+                    editError = ""; h.previewLocal(p.key, String.valueOf(editIntVal)); h.clickSound();
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    int delta = keyCode == KeyEvent.KEYCODE_DPAD_UP ? p.coarse : -p.coarse;
+                    editIntVal = clamp(editIntVal + delta, p.min, p.max);
+                    editError = ""; h.previewLocal(p.key, String.valueOf(editIntVal)); h.clickSound();
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_MENU) {
+                    editIntVal = 0;
+                    editError = ""; h.previewLocal(p.key, "0"); h.clickSound();
+                    h.snack("已填入标准字号偏移 0，按 OK 保存");
+                    return true;
+                }
+                if (isOk(keyCode) && !repeat) {
+                    h.prefs().setString(p.key, String.valueOf(editIntVal));
+                    FontStyle.clearPreviewValues();
+                    editParam = null; editError = ""; page = PAGE_SETTINGS; setZone = 1;
+                    h.changedLocal(); h.clickSound(); h.snack("已保存并立即生效");
+                    return true;
+                }
+            } else if (p.type == Params.T_FCOLOR) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    int d = keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1;
+                    int nz = Math.max(0, Math.min(3, colorZone + d));
+                    if (nz != colorZone) { colorZone = nz; h.clickSound(); }
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    int d = keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1;
+                    if (colorZone == 3) {
+                        int n = FontStyle.PALETTE_PRESETS.length;
+                        editPresetIdx = ((editPresetIdx + d) % n + n) % n;
+                        editColorVal = FontStyle.PALETTE_PRESETS[editPresetIdx];
+                        if (editColorVal.startsWith("#")) {
+                            float[] hsv = FontStyle.initialHsv(editColorVal, FontStyle.isLight(h.context()));
+                            editH = Math.round(hsv[0]); editS = Math.round(hsv[1]); editV = Math.round(hsv[2]);
+                        }
+                    } else {
+                        if (colorZone == 0) editH = ((editH + d * 4) % 360 + 360) % 360;
+                        else if (colorZone == 1) editS = clamp(editS + d * 5, 0, 100);
+                        else editV = clamp(editV + d * 5, 20, 100);
+                        int rgb = android.graphics.Color.HSVToColor(new float[]{editH, editS / 100f, editV / 100f});
+                        editColorVal = String.format(java.util.Locale.US, "#%06X", rgb & 0xFFFFFF);
+                        int pi = FontStyle.paletteIndexOf(editColorVal);
+                        if (pi >= 0) editPresetIdx = pi;
+                    }
+                    h.previewLocal(p.key, editColorVal); h.clickSound();
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_MENU) {
+                    editColorVal = "def"; editPresetIdx = 0;
+                    h.previewLocal(p.key, "def"); h.clickSound();
+                    h.snack("已预览主题默认色，按 OK 保存生效");
+                    return true;
+                }
+                if (isOk(keyCode) && !repeat) {
+                    h.prefs().setString(p.key, editColorVal);
+                    FontStyle.clearPreviewValues();
+                    editParam = null; editError = ""; page = PAGE_SETTINGS; setZone = 1;
+                    h.changedLocal(); h.clickSound(); h.snack("字体颜色已保存并生效");
+                    return true;
+                }
             } else if (p.type == Params.T_CHOICE) {
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                     int n = p.choices.length;
@@ -597,7 +668,7 @@ final class SettingsState {
                     if (p.appPref) {
                         saveAppChoice(p.key, val, h);
                         editParam = null; page = PAGE_SETTINGS; setZone = 1;
-                        h.clickSound(); h.snack("外观偏好已保存");
+                        h.clickSound(); h.snack(p.key != null && p.key.startsWith("fs_") ? "字体偏好已保存并生效" : "外观偏好已保存");
                     } else {
                         editSavingVal = val; editError = "";
                         editReqId = h.sendSetCfg(p.key, val);
@@ -842,6 +913,27 @@ final class SettingsState {
 
     private void activateItem(Params.Spec p, Host h) {
         switch (p.type) {
+            case Params.T_FSIZE:
+                editParam = p;
+                editIntVal = clamp(Math.round(FontStyle.deltaForSizeValue(valStr(p, h.state(), h.prefs()))), p.min, p.max);
+                editValAnim = editIntVal;
+                editError = ""; saving = false; page = PAGE_EDIT;
+                h.previewLocal(p.key, String.valueOf(editIntVal));
+                h.clickSound();
+                break;
+            case Params.T_FCOLOR:
+                editParam = p;
+                String curFc = valStr(p, h.state(), h.prefs());
+                editColorVal = (curFc == null || curFc.length() == 0) ? "def" : curFc;
+                float[] ih = FontStyle.initialHsv(editColorVal, FontStyle.isLight(h.context()));
+                editH = Math.round(ih[0]); editS = Math.round(ih[1]); editV = Math.round(ih[2]);
+                int pi0 = FontStyle.paletteIndexOf(editColorVal);
+                editPresetIdx = pi0 >= 0 ? pi0 : 0;
+                colorZone = 0;
+                editError = ""; saving = false; page = PAGE_EDIT;
+                h.previewLocal(p.key, editColorVal);
+                h.clickSound();
+                break;
             case Params.T_INT:
                 editParam = p;
                 editIntVal = clamp(valInt(p, h.state(), h.prefs()), p.min, p.max);
@@ -886,6 +978,7 @@ final class SettingsState {
             case Params.T_ACTION:
                 h.clickSound();
                 switch (p.key) {
+                    case "check_update": h.openUpdateChecker(); break;
                     case "diagnostics": h.openDiagnostics(); break;
                     case "diag_overview": h.openDiagnosticsPage(DiagnosticPanel.OVERVIEW); break;
                     case "diag_paths": h.openDiagnosticsPage(DiagnosticPanel.PATHS); break;
@@ -903,15 +996,8 @@ final class SettingsState {
                         break;
                     case "settings_search": h.openSettingsSearch(); break;
                     case "font_style_reset":
-                        android.content.SharedPreferences.Editor ed = h.prefs().sp.edit();
-                        for (int lv = 1; lv <= 3; lv++) {
-                            String pk = "fs_l" + lv + "_";
-                            ed.putString(pk + "cjk_size", "p0").putString(pk + "lat_size", "p0")
-                              .putString(pk + "cjk_color", "def").putString(pk + "lat_color", "def")
-                              .putString(pk + "lat_font", "tv_sans");
-                        }
-                        ed.apply();
-                        h.snack("字体颜色已恢复默认");
+                        FontStyle.resetToDefaults(h.prefs().sp);
+                        h.snack("字体字号、颜色与样式已恢复默认");
                         h.changedLocal();
                         break;
                     case "glass_wallpaper":

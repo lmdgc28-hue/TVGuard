@@ -10,7 +10,7 @@ import android.graphics.drawable.GradientDrawable;
 final class DiagTheme {
     final boolean light, glass;
     final int pageTop, pageBottom, card, cardSoft, cardStroke, inset, sep;
-    final int text, text2, text3, accent, accentSoft, accentPress, accentStroke;
+    final int text, text2, text3, accent, accentSoft, accentPress, accentStroke, onPrimaryContainer;
     final int green, greenSoft, orange, orangeSoft, red, redSoft, track, navSelText, navText, white;
     private final int canvas, surface;
 
@@ -28,10 +28,10 @@ final class DiagTheme {
         white = 0xFFFFFFFF;
         pageTop = s.canvas;
         pageBottom = s.canvas;
-        card = glass ? (light ? 0xD9FFFFFF : 0xCC222834) : s.surface;
-        cardSoft = glass ? (light ? 0xB8FFFFFF : 0xB02B313D) : s.elevated2;
-        cardStroke = s.stroke;
-        inset = glass ? (light ? 0xD9F1EEE7 : 0xFF2B3242) : s.elevated2;
+        card = glass ? (light ? 0x7AFFFFFF : 0x59222834) : s.surface;
+        cardSoft = glass ? (light ? 0x66FFFFFF : 0x4D2B313D) : s.elevated2;
+        cardStroke = glass ? (light ? 0x9EFFFFFF : 0x33FFFFFF) : s.stroke;
+        inset = glass ? (light ? 0x8CF5F1E8 : 0x4D2B3242) : s.elevated2;
         sep = s.stroke;
         text = s.textPrimary;
         text2 = s.textSecondary;
@@ -40,6 +40,7 @@ final class DiagTheme {
         accentSoft = s.primarySoft;
         accentPress = s.primaryContainer;
         accentStroke = s.primary;
+        onPrimaryContainer = s.onPrimaryContainer;
         // Text-safe status colors use on-container tones in light mode so small labels stay legible
         green = light ? s.onSuccessContainer : s.success;
         greenSoft = s.successContainer;
@@ -56,7 +57,7 @@ final class DiagTheme {
     GradientDrawable pageBackground(Context ctx) {
         GradientDrawable d = new GradientDrawable();
         // 半透明暖沙玻璃底：OverlayScaffold 下层已是磨砂模糊页面，透出柔光与色彩渐变
-        d.setColor(glass ? (light ? 0xE2F8F2E9 : 0xE21E2430) : canvas);
+        d.setColor(glass ? (light ? 0x59F8F2E9 : 0x661E2430) : canvas);
         d.setCornerRadius(DesignTokens.dp(ctx, UiTokens.R_XL));
         d.setStroke(DesignTokens.dp(ctx, 1), light ? 0x99FFFFFF : 0x2EFFFFFF);
         return d;
@@ -66,7 +67,7 @@ final class DiagTheme {
     GradientDrawable modalBackground(Context ctx, boolean panel) {
         if (panel) return pageBackground(ctx);
         GradientDrawable d = new GradientDrawable();
-        d.setColor(glass ? (light ? 0xE8FFFFFF : 0xE6232834) : surface);
+        d.setColor(glass ? (light ? 0x8CFFFFFF : 0x99222834) : surface);
         d.setCornerRadius(DesignTokens.dp(ctx, UiTokens.R_XL));
         d.setStroke(DesignTokens.dp(ctx, 1), light ? 0x99FFFFFF : 0x2EFFFFFF);
         return d;

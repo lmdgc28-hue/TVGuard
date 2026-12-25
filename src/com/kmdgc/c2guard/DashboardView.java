@@ -84,6 +84,9 @@ final class DashboardView extends View {
     private android.graphics.Bitmap navSnap = null, navScratch = null;
     private android.graphics.Canvas navSnapCanvas = null, navScratchCanvas = null;
     private boolean navSnapValid = false;
+    private android.graphics.Bitmap navNext = null;
+    private android.graphics.Canvas navNextCanvas = null;
+    private boolean navNextValid = false;
     private final android.graphics.Paint snapBmpPaint = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
     private final android.graphics.RectF snapDst = new android.graphics.RectF(0f, 0f, UiConfig.W, UiConfig.H);
     private static final int SNAP_W = 640, SNAP_H = 360;
@@ -91,7 +94,7 @@ final class DashboardView extends View {
 
     // Async double-buffered frosted backdrops (blur math runs off UI thread; zero bitmap recycling races)
     private static final java.util.concurrent.ExecutorService BLUR_WORKER = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "tvguard-backdrop-blur"); t.setDaemon(true); return t;
+        Thread t = new Thread(r, "tvguard-backdrop-blur") { public void run() { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); super.run(); } }; t.setDaemon(true); return t;
     });
     private static final android.os.Handler MAIN_HANDLER = new android.os.Handler(android.os.Looper.getMainLooper());
     private final android.graphics.Bitmap[] obRaw = new android.graphics.Bitmap[2], obOut = new android.graphics.Bitmap[2];
@@ -175,6 +178,10 @@ final class DashboardView extends View {
                 try { prefs.setIntPreview(key, Integer.parseInt(value)); } catch (Exception ignored) {}
             } else if ("glass_wallpaper".equals(key)) {
                 prefs.setStringPreview(key, value);
+            } else if (key.startsWith("fs_")) {
+                FontStyle.setPreviewValue(key, value);
+                forceFrame = true; wake();
+                return;
             } else return;
             // Apply to live global palette WITHOUT restarting entrance animations (smooth 60fps slider preview)
             syncPalette(false);
@@ -182,6 +189,7 @@ final class DashboardView extends View {
             forceFrame = true; wake();
         }
         @Override public void restorePreview() {
+            FontStyle.clearPreviewValues();
             prefs.reloadSavedGlass();
             syncPalette(false);
             rebuildModel();
@@ -203,6 +211,10 @@ final class DashboardView extends View {
             SettingsSearch.show(getContext(), (category, item) -> {
                 prepareNavSnapshot(); settings.navigateTo(category, item); wake();
             });
+        }
+        @Override public void openUpdateChecker() {
+            android.content.Context c = getContext();
+            if (c instanceof android.app.Activity) UpdateDialog.show((android.app.Activity) c);
         }
         @Override public void requestReport() { lastCommandAtMs = System.currentTimeMillis(); bridge.sendCommand("report"); wake(); }
         @Override public float animSpeedMul() { return basicLevel() ? 1000f : speedMul(); }
@@ -375,6 +387,7 @@ final class DashboardView extends View {
         if (Wallpapers.onThumbBatch == thumbBatchWake) Wallpapers.onThumbBatch = null;
         if (navSnap != null) { navSnap.recycle(); navSnap = null; }
         if (navScratch != null) { navScratch.recycle(); navScratch = null; }
+        if (navNext != null) { navNext.recycle(); navNext = null; }
         for (int i = 0; i < 2; i++) {
             if (obRaw[i] != null) { obRaw[i].recycle(); obRaw[i] = null; }
             if (obOut[i] != null) { obOut[i].recycle(); obOut[i] = null; }
@@ -557,6 +570,7 @@ final class DashboardView extends View {
             int rOld = navRankOf(lastNavKey), rNew = navRankOf(navKey);
             navDir = rNew >= rOld ? 1 : -1;
             navTransT = 0f;
+            navNextValid = false;
         }
         lastNavKey = navKey;
         if (navTransT < 1f) {
@@ -564,6 +578,7 @@ final class DashboardView extends View {
             active = true;
         } else {
             navSnapValid = false;
+            navNextValid = false;
         }
 
         return active;
@@ -608,8 +623,7 @@ final class DashboardView extends View {
     }
 
     private void prepareNavSnapshot() {
-        captureParentBlur();
-        if (basicLevel()) { navSnapValid = false; return; }
+        if (basicLevel()) { navSnapValid = false; captureParentBlur(); return; }
         if (navSnap == null) {
             navSnap = android.graphics.Bitmap.createBitmap(SNAP_W, SNAP_H, android.graphics.Bitmap.Config.ARGB_8888);
             navSnapCanvas = new android.graphics.Canvas(navSnap);
@@ -618,11 +632,11 @@ final class DashboardView extends View {
             navScratch = android.graphics.Bitmap.createBitmap(SNAP_W, SNAP_H, android.graphics.Bitmap.Config.ARGB_8888);
             navScratchCanvas = new android.graphics.Canvas(navScratch);
         }
-        if (navTransT < 1f && navSnapValid && navSnap != null) {
-            // Capture the exact composite currently on screen (outgoing snapshot + live incoming page)
-            // so interrupting mid-transition at new t=0 reproduces the visible pixels with zero jump.
+        if (navTransT < 1f && navSnapValid) {
+            // Capture the exact composite currently on screen (outgoing snapshot + cached/live incoming page)
             float t = navTransT;
             float ease = 1f - (1f - t) * (1f - t) * (1f - t);
+            ensureNavNext();
             navScratchCanvas.save();
             navScratchCanvas.scale(SNAP_W / UiConfig.W, SNAP_H / UiConfig.H);
             if (navDir > 0) {
@@ -632,12 +646,12 @@ final class DashboardView extends View {
                 navScratchCanvas.restoreToCount(sA);
                 int sB = navScratchCanvas.save();
                 navScratchCanvas.translate((1f - ease) * UiConfig.W, 0f);
-                drawPageContent(navScratchCanvas);
+                navScratchCanvas.drawBitmap(navNext, snapSrc, snapDst, snapBmpPaint);
                 navScratchCanvas.restoreToCount(sB);
             } else {
                 int sD = navScratchCanvas.save();
                 navScratchCanvas.translate(-(1f - ease) * 340f, 0f);
-                drawPageContent(navScratchCanvas);
+                navScratchCanvas.drawBitmap(navNext, snapSrc, snapDst, snapBmpPaint);
                 navScratchCanvas.restoreToCount(sD);
                 int sS = navScratchCanvas.save();
                 navScratchCanvas.translate(ease * UiConfig.W, 0f);
@@ -654,6 +668,22 @@ final class DashboardView extends View {
         }
         kit.resetPaints();
         navSnapValid = true;
+        captureParentBlur();
+    }
+
+    private void ensureNavNext() {
+        if (navNext == null) {
+            navNext = android.graphics.Bitmap.createBitmap(SNAP_W, SNAP_H, android.graphics.Bitmap.Config.ARGB_8888);
+            navNextCanvas = new android.graphics.Canvas(navNext);
+        }
+        if (!navNextValid) {
+            navNextCanvas.save();
+            navNextCanvas.scale(SNAP_W / UiConfig.W, SNAP_H / UiConfig.H);
+            drawPageContent(navNextCanvas);
+            navNextCanvas.restore();
+            kit.resetPaints();
+            navNextValid = true;
+        }
     }
 
     @Override protected void onDraw(Canvas raw) {
@@ -663,10 +693,15 @@ final class DashboardView extends View {
         raw.scale(s, s);
 
 
-        if (!basicLevel() && navTransT < 1f && navSnapValid && navSnap != null) {
-            // Standard iOS UINavigationController Push / Pop geometry:
-            // Push: outgoing page parallax-drifts left underneath while incoming slides in from right on top.
-            // Pop:  destination parallax-drifts from left underneath while outgoing slides right off top.
+        boolean blurAsBase = overlayBlurValid && overlayBlurBmp != null
+                && (stylePanelOpen || confirmKind >= 0 || modalAnim > 0.004f || stylePanelAnim > 0.004f) && navTransT >= 1f;
+        if (blurAsBase) {
+            // 底层磨砂快照本身就是当前页面的模糊图：直接作为底层绘制（与上层半透明叠底像素一致），跳过 4K 主页整页实时重绘
+            raw.drawColor(pal.bg);
+            overlayBlurPaint.setAlpha(255);
+            raw.drawBitmap(overlayBlurBmp, null, fullCanvasRect, overlayBlurPaint);
+        } else if (!basicLevel() && navTransT < 1f && navSnapValid && navSnap != null) {
+            // Standard iOS UINavigationController Push / Pop geometry (cached navNext bitmap, zero per-frame live redraw)
             float t = navTransT;
             float ease = 1f - (1f - t) * (1f - t) * (1f - t);
             if (navDir > 0) {
@@ -675,14 +710,16 @@ final class DashboardView extends View {
                 raw.drawBitmap(navSnap, snapSrc, snapDst, snapBmpPaint);
                 raw.restoreToCount(sOld);
 
+                ensureNavNext();
                 int sNew = raw.save();
                 raw.translate((1f - ease) * UiConfig.W, 0f);
-                drawPageContent(raw);
+                raw.drawBitmap(navNext, snapSrc, snapDst, snapBmpPaint);
                 raw.restoreToCount(sNew);
             } else {
+                ensureNavNext();
                 int sNew = raw.save();
                 raw.translate(-(1f - ease) * 340f, 0f);
-                drawPageContent(raw);
+                raw.drawBitmap(navNext, snapSrc, snapDst, snapBmpPaint);
                 raw.restoreToCount(sNew);
 
                 int sOld = raw.save();
@@ -699,20 +736,20 @@ final class DashboardView extends View {
         float blurProgress = Colors.clamp01(Math.max(modalAnim, stylePanelAnim));
         if (overlayOpenNow && (!prevOverlayOpen || !overlayBlurValid)) captureOverlayBlur();
         prevOverlayOpen = overlayOpenNow;
-        if (blurProgress > 0.004f && overlayBlurBmp != null) {
+        if (!blurAsBase && blurProgress > 0.004f && overlayBlurBmp != null && navTransT >= 1f) {
             float be = 1f - (1f - blurProgress) * (1f - blurProgress);
             overlayBlurPaint.setAlpha((int) (255f * be));
             raw.drawBitmap(overlayBlurBmp, null, fullCanvasRect, overlayBlurPaint);
         }
 
         kit.fontLevel = 1;
-        if (modalAnim > 0.004f) {
+        if (modalAnim > 0.004f && navTransT >= 1f) {
             if (confirmKind >= 0) {
                 drawModalKind = confirmKind; drawModalTitle = confirmTitle; drawModalDesc = confirmDesc; drawModalOk = confirmOkLabel;
             }
             overlays.drawModal(kit, raw, drawModalKind, confirmBtn, modalAnim, modalBtnAnim, drawModalTitle, drawModalDesc, drawModalOk);
         }
-        if (stylePanelAnim > 0.004f) {
+        if (stylePanelAnim > 0.004f && navTransT >= 1f) {
             String summary = "当前：" + (Themes.IOS27.equals(prefs.uiStyle) ? "iOS 27 液态玻璃" : "iOS 18 官方扁平") + "，"
                     + ("light".equals(prefs.appearanceMode) ? "浅色" : "dark".equals(prefs.appearanceMode) ? "深色" : "自动（当前" + (pal.light ? "浅" : "深") + "色）");
             overlays.drawStylePanel(kit, raw, stylePanelAnim, stylePanelRow, styleModeAnim, styleThemeAnim, styleRowAnim, summary);
@@ -759,11 +796,15 @@ final class DashboardView extends View {
             sbOut[slot] = BackdropBlur.newBitmap();
             sbCanvas[slot] = new android.graphics.Canvas(sbRaw[slot]);
         }
-        sbCanvas[slot].save();
-        sbCanvas[slot].scale(BackdropBlur.W / UiConfig.W, BackdropBlur.H / UiConfig.H);
-        drawPageContent(sbCanvas[slot]);
-        sbCanvas[slot].restore();
-        kit.resetPaints();
+        if (navSnapValid && navSnap != null) {
+            sbCanvas[slot].drawBitmap(navSnap, null, new android.graphics.RectF(0f, 0f, BackdropBlur.W, BackdropBlur.H), snapBmpPaint);
+        } else {
+            sbCanvas[slot].save();
+            sbCanvas[slot].scale(BackdropBlur.W / UiConfig.W, BackdropBlur.H / UiConfig.H);
+            drawPageContent(sbCanvas[slot]);
+            sbCanvas[slot].restore();
+            kit.resetPaints();
+        }
         sbBusy = true;
         final android.graphics.Bitmap rawB = sbRaw[slot], outB = sbOut[slot];
         BLUR_WORKER.execute(() -> {
@@ -822,6 +863,8 @@ final class DashboardView extends View {
                 if (stylePanelRow == 2 || stylePanelRow == 3) {
                     prepareNavSnapshot();
                     stylePanelOpen = false;
+                    stylePanelAnim = 0f; // 切页推入动画期间不再叠加绘制正在关闭的浮层玻璃与其模糊底，避免双层全屏混合卡顿
+                    overlayBlurValid = false;
                     segFocused = false; topFocus = -1;
                     if (stylePanelRow == 2) {
                         settings.setCat = 4; settings.setZone = 1;
@@ -1031,8 +1074,24 @@ final class DashboardView extends View {
     private boolean willChangeNavKey(int keyCode) {
         int pg = settings.page;
         if (pg == SettingsState.PAGE_SETTINGS) {
-            return keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-                    || isOkKey(keyCode) || keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_MENU;
+            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_MENU) return true;
+            if (settings.setZone == 0) {
+                return keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || isOkKey(keyCode);
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return true;
+            if (isOkKey(keyCode)) {
+                Params.Spec[] items = settings.curItems();
+                if (settings.itemIdx < 0 || settings.itemIdx >= items.length) return false;
+                Params.Spec p = items[settings.itemIdx];
+                if (p.type == Params.T_BOOL || p.type == Params.T_INFO) return false;
+                if (p.type == Params.T_ACTION) {
+                    String k = p.key;
+                    return "glass_wallpaper".equals(k) || "custom_cards".equals(k)
+                            || "upload_wallpaper".equals(k) || "whitelist".equals(k);
+                }
+                return true;
+            }
+            return false;
         }
         // Sub-pages: BACK always pops; report/menu handled in-page; other actions mostly stay on same page
         return keyCode == KeyEvent.KEYCODE_BACK;

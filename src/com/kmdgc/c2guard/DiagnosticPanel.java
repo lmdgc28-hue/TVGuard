@@ -138,7 +138,7 @@ final class DiagnosticPanel {
         statusBanner = label(pageBanner(page), DesignTokens.SMALL_SP, theme.accent);
         statusBanner.setTag("statusBanner");
         statusBanner.setPadding(dp(DesignTokens.MD), dp(DesignTokens.SM), dp(DesignTokens.MD), dp(DesignTokens.SM));
-        statusBanner.setBackground(boxBg(theme.accentSoft, theme.accentSoft, UiTokens.R_SM, 1));
+        statusBanner.setBackground(theme.glass ? glassBg(statusBanner, 2, UiTokens.R_MD) : boxBg(theme.accentSoft, theme.accentSoft, UiTokens.R_SM, 1));
         LinearLayout.LayoutParams blp2 = new LinearLayout.LayoutParams(-1, -2);
         blp2.setMargins(0, 0, 0, dp(DesignTokens.SM));
         root.addView(statusBanner, blp2);
@@ -300,14 +300,14 @@ final class DiagnosticPanel {
         if (android.os.Build.VERSION.SDK_INT >= 26) b.setDefaultFocusHighlightEnabled(false);
         b.setPadding(dp(8), dp(DesignTokens.SM), dp(8), dp(DesignTokens.SM));
         b.setStateListAnimator(null);
-        final Drawable normalBg = selected ? selectedDrawable()
-                : boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, UiTokens.R_FULL, 1);
+        final Drawable normalBg = selected ? selectedDrawable(b)
+                : glassBg(b, 1, UiTokens.R_FULL);
         final int normalText = selected ? theme.accent : theme.text;
         b.setTextColor(new android.content.res.ColorStateList(new int[][]{
                 new int[]{android.R.attr.state_focused},
                 new int[]{android.R.attr.state_pressed},
                 new int[]{}
-        }, new int[]{theme.light ? theme.accent : 0xFFFFFFFF, theme.light ? theme.accent : 0xFFFFFFFF, normalText}));
+        }, new int[]{theme.light ? theme.onPrimaryContainer : 0xFFFFFFFF, theme.light ? theme.onPrimaryContainer : 0xFFFFFFFF, normalText}));
         b.setBackground(normalBg);
         b.setOnFocusChangeListener((v, focus) -> {
             v.setBackground(focus ? focusDrawable(UiTokens.R_FULL) : normalBg);
@@ -347,7 +347,7 @@ final class DiagnosticPanel {
         statusBox.setMinHeight(dp(48));
         statusBox.setPadding(dp(DesignTokens.MD), dp(10), dp(DesignTokens.MD), dp(10));
         statusBox.setLineSpacing(dp(2), 1.05f);
-        statusBox.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, UiTokens.R_MD, 1));
+        statusBox.setBackground(glassBg(statusBox, 1, UiTokens.R_MD));
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(-1, -2);
         sLp.setMargins(0, dp(2), 0, dp(DesignTokens.XS));
         content.addView(statusBox, sLp);
@@ -359,7 +359,7 @@ final class DiagnosticPanel {
         for (int i = 0; i < 4; i++) {
             LinearLayout card = column();
             card.setPadding(dp(UiTokens.SP3), dp(UiTokens.SP3), dp(UiTokens.SP3), dp(UiTokens.SP3));
-            card.setBackground(boxBg(theme.card, theme.cardStroke, UiTokens.R_MD, 1));
+            card.setBackground(glassBg(card, 0, UiTokens.R_LG));
             card.addView(label(names[i], DesignTokens.SMALL_SP, theme.text2));
             metricValues[i] = label(R.string.diag_unavailable, DesignTokens.BODY_SP, theme.text);
             metricValues[i].setTypeface(UiTokens.typeface(2));
@@ -425,6 +425,13 @@ final class DiagnosticPanel {
         refreshCleanLabels(null);
     }
 
+    private Drawable glassBg(View owner, int mode, int radiusDp) {
+        if (!theme.glass) {
+            return boxBg(mode == 0 ? theme.card : theme.inset, theme.cardStroke, radiusDp, 1);
+        }
+        return new GlassDrawable(owner, activity.paletteInstance(), theme, mode, dp(radiusDp));
+    }
+
     private GradientDrawable boxBg(int fill, int stroke, int radiusDp, int strokeDp) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(fill);
@@ -436,13 +443,11 @@ final class DiagnosticPanel {
     private LinearLayout sectionCard(int titleRes) {
         LinearLayout card = column();
         card.setPadding(dp(UiTokens.SP4), dp(UiTokens.SP3), dp(UiTokens.SP4), dp(UiTokens.SP3));
-        card.setBackground(boxBg(theme.card, theme.cardStroke, UiTokens.R_LG, 1));
-        LinearLayout head = row();
+        card.setBackground(glassBg(card, 0, UiTokens.R_LG));
         TextView title = new FontWidgets.Label(activity, 3, UiTokens.FS_TITLE, theme.text, 2);
         title.setText(titleRes);
         title.setPadding(0, dp(2), dp(DesignTokens.XS), dp(UiTokens.SP2));
-        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        card.addView(head);
+        card.addView(title, new LinearLayout.LayoutParams(-1, -2));
         return card;
     }
 
@@ -461,14 +466,14 @@ final class DiagnosticPanel {
     private void cardify(TextView v) {
         v.setPadding(dp(14), dp(10), dp(14), dp(10));
         v.setLineSpacing(dp(2), 1.06f);
-        v.setBackground(boxBg(theme.card, theme.glass ? theme.cardStroke : theme.sep, 18, 1));
+        v.setBackground(glassBg(v, 0, UiTokens.R_MD));
     }
 
     /** 内嵌信息条（能力探测 / 审计 / 熔断等原始文本块）：浅底圆角 inset，嵌在分区卡内部。 */
     private void insetify(TextView v) {
         v.setPadding(dp(12), dp(8), dp(12), dp(8));
         v.setLineSpacing(dp(2), 1.04f);
-        v.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, UiTokens.R_SM, 1));
+        v.setBackground(glassBg(v, 1, UiTokens.R_SM));
     }
 
     /** 统一空状态卡片：居中浅底提示（暂无记录 / 尚未扫描 / 未启用），不再是一行裸文本。 */
@@ -476,7 +481,7 @@ final class DiagnosticPanel {
         TextView v = label(textRes, DesignTokens.SMALL_SP, theme.text2);
         v.setGravity(Gravity.CENTER);
         v.setPadding(dp(12), dp(16), dp(12), dp(16));
-        v.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, UiTokens.R_SM, 1));
+        v.setBackground(glassBg(v, 1, UiTokens.R_SM));
         return v;
     }
 
@@ -1322,7 +1327,7 @@ final class DiagnosticPanel {
         search.setTextColor(theme.text); search.setHintTextColor(theme.text2);
         search.setHint(R.string.diag_search); search.setText(query); search.setSelection(search.getText().length());
         search.setPadding(dp(14), dp(10), dp(14), dp(10));
-        search.setBackground(boxBg(theme.card, theme.sep, 14, 1));
+        search.setBackground(glassBg(search, 1, UiTokens.R_MD));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
         slp.setMargins(0, 0, 0, dp(DesignTokens.SM));
         content.addView(search, slp);
@@ -1456,11 +1461,38 @@ final class DiagnosticPanel {
     }
 
     // ---------------- Shared helpers: status fetch, remote dispatch, confirm dialog, widgets ----------------
+    private boolean statusReqInFlight = false;
+    private int statusBatchToken = 0;
+    private final java.util.ArrayList<JsonCallback> statusWaiters = new java.util.ArrayList<>();
+
+    /** 合并并发/短时间内的 panel_status 刷新：共享同一后台轮询任务，避免多路 worker 与重复回调堆积。 */
     private void requestStatusRefresh(JsonCallback cb) {
+        final int token;
+        synchronized (statusWaiters) {
+            if (cb != null) statusWaiters.add(cb);
+            if (statusReqInFlight) return;
+            statusReqInFlight = true;
+            token = ++statusBatchToken;
+        }
+        main.postDelayed(() -> {
+            synchronized (statusWaiters) {
+                if (statusReqInFlight && statusBatchToken == token) {
+                    statusReqInFlight = false;
+                    statusWaiters.clear();
+                }
+            }
+        }, 6000L);
         runRemote("panel_status", "status.json", obj -> {
+            java.util.List<JsonCallback> copy;
+            synchronized (statusWaiters) {
+                if (statusBatchToken != token) return;
+                statusReqInFlight = false;
+                copy = new java.util.ArrayList<>(statusWaiters);
+                statusWaiters.clear();
+            }
             lastStatus = obj;
             applyGlobalStatus(obj);
-            if (cb != null) cb.onResult(obj);
+            for (JsonCallback c : copy) if (c != null) c.onResult(obj);
         });
     }
 
@@ -1488,10 +1520,15 @@ final class DiagnosticPanel {
         } else if (mode == BANNER_ERROR) {
             fill = theme.redSoft; stroke = theme.light ? 0x55FF3B30 : 0x55FF453A; fg = theme.red;
         } else {
-            fill = theme.accentSoft; stroke = mode == BANNER_LOADING ? theme.accentStroke : theme.accentSoft; fg = theme.accent;
+            fill = theme.accentSoft; stroke = mode == BANNER_LOADING ? theme.accentStroke : theme.accentSoft;
+            fg = theme.light ? theme.onPrimaryContainer : theme.text;
         }
         statusBanner.setTextColor(fg);
-        statusBanner.setBackground(boxBg(fill, stroke, UiTokens.R_SM, 1));
+        if (theme.glass && mode != BANNER_SUCCESS && mode != BANNER_ERROR) {
+            statusBanner.setBackground(glassBg(statusBanner, 2, UiTokens.R_MD));
+        } else {
+            statusBanner.setBackground(theme.glass ? boxBg(Colors.withAlpha(fill, 0xA6), stroke, UiTokens.R_MD, 1) : boxBg(fill, stroke, UiTokens.R_SM, 1));
+        }
     }
 
     /** 统一的一行内联反馈：顶部提示条 + 短暂 toast，任何功能触发后都不会“静默”。 */
@@ -1804,7 +1841,7 @@ final class DiagnosticPanel {
                 new int[]{android.R.attr.state_pressed},
                 new int[]{android.R.attr.state_selected},
                 new int[]{}
-        }, new int[]{theme.light ? theme.accent : 0xFFFFFFFF, theme.light ? theme.accent : 0xFFFFFFFF, theme.accent, theme.text});
+        }, new int[]{theme.light ? theme.onPrimaryContainer : 0xFFFFFFFF, theme.light ? theme.onPrimaryContainer : 0xFFFFFFFF, theme.accent, theme.text});
     }
 
     private StateListDrawable rowBackground() {
@@ -1817,16 +1854,18 @@ final class DiagnosticPanel {
 
     /** 焦点态：R-SM 按钮 / R-MD 列表行 / R-FULL 筛选 Chip 共用的强调色焦点形状（圆角由调用方 Token 决定）。 */
     private Drawable focusDrawable(int radiusDp) {
-        return boxBg(theme.light ? 0xFFEAF3FF : 0xFF173A63, theme.accent, radiusDp, 2);
+        return boxBg(theme.light ? 0xEBEBF4FF : 0xE6183A63, theme.accent, radiusDp, 2);
     }
 
-    /** 非聚焦态常规按钮背景（R-SM 小控件圆角，不再使用全胶囊）。 */
-    private GradientDrawable idleButtonBg() {
-        return boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, UiTokens.R_SM, 1);
+    /** 非聚焦态常规按钮背景（R-SM 小控件圆角，玻璃模式用液态玻璃 Drawable）。 */
+    private Drawable idleButtonBg(View v) {
+        if (theme.glass) return new GlassDrawable(v, activity.paletteInstance(), theme, 1, dp(UiTokens.R_SM));
+        return boxBg(theme.inset, theme.sep, UiTokens.R_SM, 1);
     }
 
     /** 选中态 Chip：R-FULL 仅用于导航筛选 Chip / 状态胶囊。 */
-    private GradientDrawable selectedDrawable() {
+    private Drawable selectedDrawable(View v) {
+        if (theme.glass) return new GlassDrawable(v, activity.paletteInstance(), theme, 3, dp(UiTokens.R_FULL));
         GradientDrawable sel = round(theme.accentSoft, UiTokens.R_FULL);
         sel.setStroke(dp(1), theme.accent);
         return sel;
@@ -1837,7 +1876,7 @@ final class DiagnosticPanel {
         UiTokens.applyText(activity, et, UiTokens.FS_BODY, theme.text, 0);
         et.setHintTextColor(theme.text2);
         et.setPadding(dp(14), dp(10), dp(14), dp(10));
-        et.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, UiTokens.R_SM, 1));
+        et.setBackground(glassBg(et, 1, UiTokens.R_SM));
     }
 
     private Button button(int text, View.OnClickListener listener) { return buttonText(activity.getString(text), listener); }
@@ -1850,9 +1889,9 @@ final class DiagnosticPanel {
         if (android.os.Build.VERSION.SDK_INT >= 26) b.setDefaultFocusHighlightEnabled(false);
         b.setPadding(dp(DesignTokens.MD), dp(DesignTokens.SM), dp(DesignTokens.MD), dp(DesignTokens.SM));
         b.setStateListAnimator(null);
-        b.setBackground(idleButtonBg());
+        b.setBackground(idleButtonBg(b));
         b.setOnFocusChangeListener((v, focus) -> {
-            v.setBackground(focus ? focusDrawable(UiTokens.R_SM) : idleButtonBg());
+            v.setBackground(focus ? focusDrawable(UiTokens.R_SM) : idleButtonBg(v));
             // 面板按钮不做聚焦放大：父容器裁剪会切掉胶囊圆角；聚焦态以整颗 systemBlue 胶囊表达
             v.setScaleX(1f); v.setScaleY(1f);
             if (focus) scrollIntoView(v);

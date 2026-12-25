@@ -34,6 +34,23 @@ final class ScreenModel {
     final String[] btnLabel = new String[8];
 
     static final int C_AVAIL = 0, C_DMA = 1, C_CPU = 2, C_GPU = 3, C_CPU_LOAD = 4, C_GPU_LOAD = 5, C_AERIAL = 6, C_C2 = 7, CARD_TYPES = 8;
+    /** 交换已用 MiB 文本：小占用保留小数，避免 ZRAM 空闲页少时四舍/截断成 0 造成「一直为 0」错觉。 */
+    static String swapUsedText(long usedKb) {
+        if (usedKb <= 0L) return "0";
+        if (usedKb < 1024L) return String.format(Locale.US, "%.2f", usedKb / 1024.0);
+        if (usedKb < 10240L) return String.format(Locale.US, "%.1f", usedKb / 1024.0);
+        return String.valueOf(Math.round(usedKb / 1024f));
+    }
+
+    static String swapPctSubText(long usedKb, long totalKb) {
+        if (totalKb <= 0L) return "未启用 ZRAM";
+        if (usedKb <= 0L) return "0% 已用";
+        double pct = usedKb * 100.0 / totalKb;
+        if (pct < 0.1) return "<0.1% 已用";
+        if (pct < 10.0) return String.format(Locale.US, "%.1f%% 已用", pct);
+        return Math.round(pct) + "% 已用";
+    }
+
     static final String[] CARD_CATALOG = {"可用内存", "交换占用", "CPU 温度", "GPU 温度", "CPU 利用率", "后台占存", "屏保内存", "后台缓存数"};
     final long cpuC10, gpuC10, socC10, npuC10, cpuMhz, gpuMhz;
     final int cpuPct, gpuPct;
@@ -103,6 +120,9 @@ final class ScreenModel {
 
         long swapMb = st.num("zram_mb", Math.round(dma / 1024f));
         long swapPct = st.num("zram_pct", 0L);
+        final long swapUsedKbExact = st.num("dmabuf", swapMb * 1024L);
+        final String swapValText = swapUsedText(swapUsedKbExact);
+        final String swapSubText = swapPctSubText(swapUsedKbExact, swTotKb);
         long cleanMb = st.num("cleanable_mb", 0L);
         long airMb = st.num("aerial_mb", 0L);
         long cachedCnt = st.num("cached_cnt", 0L);
@@ -114,7 +134,7 @@ final class ScreenModel {
         ownerVal[0] = String.valueOf(airMb); ownerSub[0] = airMb > 0 ? "屏保驻留" : "未运行"; ownerHot[0] = false;
         ownerVal[1] = String.valueOf(cleanMb); ownerSub[1] = cleanPkgs + " 个非保护包"; ownerHot[1] = cleanMb > 400;
         ownerVal[2] = String.valueOf(Math.round(avail / 1024f)); ownerSub[2] = availPctText + " 可用"; ownerHot[2] = avail < st.num("emergth", 409600L);
-        ownerVal[3] = String.valueOf(swapMb); ownerSub[3] = swTotKb > 0 ? "已用 " + swapPct + "%" : "未启用交换"; ownerHot[3] = swTotKb > 0 && swapPct >= st.num("swapth", 85L);
+        ownerVal[3] = swapValText; ownerSub[3] = swTotKb > 0 ? "已用 " + swapSubText.replace(" 已用", "") : "未启用交换"; ownerHot[3] = swTotKb > 0 && swapPct >= st.num("swapth", 85L);
         dmaCountText = swTotKb > 0 ? swapPct + "% 已用" : "未启用";
 
         String bts = st.get("bt_state", "UNKNOWN");
@@ -206,7 +226,7 @@ final class ScreenModel {
         load1Text = st.get("load1", "0.00");
 
         final float swTotMbF = Math.max(1f, swTotKb / 1024f);
-        final float avR = avRatio, cpuR = cpuPct / 100f, swRLocal = swTotKb > 0 ? Colors.clamp01(swapMb / swTotMbF) : 0f;
+        final float avR = avRatio, cpuR = cpuPct / 100f, swRLocal = swTotKb > 0 ? Colors.clamp01(swapUsedKbExact / (float) swTotKb) : 0f;
         this.ratio = ratio; this.swR = swRLocal; this.swTotKbPos = swTotKb > 0;
         this.coreCountText = st.num("cpu_cores", 4L) + " 核";
         final String subSwPct = String.valueOf(swapPct);
@@ -247,8 +267,8 @@ final class ScreenModel {
         for (int i = 0; i < 4; i++) {
             switch (prefs.homeCards[i]) {
                 case C_DMA:
-                    cards[i] = new CardData("交换占用", swTotKb > 0 ? String.valueOf(swMbFinal) : "--", swTotKb > 0 ? "MiB" : "",
-                            swTotKb > 0 ? subSwPct + "% 已用" : "未启用 ZRAM",
+                    cards[i] = new CardData("交换占用", swTotKb > 0 ? swapValText : "--", swTotKb > 0 ? "MiB" : "",
+                            swapSubText,
                             dmaDeltaText.length() > 0 ? dmaDeltaText : "ZRAM 交换分区压力", swRLocal, 1, Icons.CHIP);
                     break;
                 case C_CPU: {

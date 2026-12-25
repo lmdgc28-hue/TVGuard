@@ -142,7 +142,7 @@ final class Wallpapers {
     };
     private static final java.util.Set<String> thumbPending = new java.util.HashSet<>();
     private static final java.util.concurrent.ExecutorService thumbPool = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "c2-thumb-decode"); t.setDaemon(true); return t;
+        Thread t = new Thread(r, "c2-thumb-decode") { public void run() { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); super.run(); } }; t.setDaemon(true); return t;
     });
     private static final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     static volatile Runnable onThumbBatch = null;
@@ -240,6 +240,35 @@ final class Wallpapers {
             return BitmapFactory.decodeFile(path, opt);
         } catch (Throwable t) {
             return null;
+        }
+    }
+
+    /** 轻量采样解码壁纸底图（目标约 reqW×reqH），避免 1280 原图 inSampleSize=1 全量解码再缩放。 */
+    static Bitmap decodeAssetSampled(Context ctx, String wpId, int reqW, int reqH) {
+        if (isCustom(wpId)) {
+            java.io.File cf = customFile(ctx, wpId);
+            return cf != null && cf.exists() ? decodeSampledFile(cf.getAbsolutePath(), reqW, reqH) : null;
+        }
+        if (!isOfficial(wpId) || ctx == null) return null;
+        String ap = assetPathFor(wpId);
+        InputStream in = null;
+        try {
+            BitmapFactory.Options bnd = new BitmapFactory.Options();
+            bnd.inJustDecodeBounds = true;
+            in = ctx.getAssets().open(ap);
+            BitmapFactory.decodeStream(in, null, bnd);
+            in.close(); in = null;
+            int sample = 1;
+            while (bnd.outWidth / (sample * 2) >= reqW) sample *= 2;
+            BitmapFactory.Options opt = new BitmapFactory.Options();
+            opt.inSampleSize = sample;
+            opt.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            in = ctx.getAssets().open(ap);
+            return BitmapFactory.decodeStream(in, null, opt);
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (in != null) try { in.close(); } catch (Exception ignored) {}
         }
     }
 

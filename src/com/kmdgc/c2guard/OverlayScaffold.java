@@ -52,10 +52,10 @@ final class OverlayScaffold {
     private static final ArrayList<OverlayScaffold> ACTIVE = new ArrayList<>();
     private static final android.os.Handler UI_HANDLER = new android.os.Handler(android.os.Looper.getMainLooper());
     private static final java.util.concurrent.ExecutorService BLUR_EXEC = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "overlay-scaffold-blur"); t.setDaemon(true); return t;
+        Thread t = new Thread(r, "overlay-scaffold-blur") { public void run() { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); super.run(); } }; t.setDaemon(true); return t;
     });
 
-    private OverlayScaffold(Activity activity, GradientDrawable cardBg, int cardW, int cardH, boolean panel) {
+    private OverlayScaffold(Activity activity, android.graphics.drawable.Drawable cardBg, int cardW, int cardH, boolean panel) {
         this.activity = activity;
         this.cardW = cardW; this.cardH = cardH; this.isPanel = panel;
         fromScale = UiTokens.OVERLAY_FROM_SCALE;
@@ -185,7 +185,7 @@ final class OverlayScaffold {
 
     private static int frostedVeilColor(UiTokens.Scheme scheme) {
         // 轻薄 veil 保留磨砂模糊底色的通透感（原 0x8C000000 55% 深黑会盖掉模糊细节）
-        return scheme.light ? 0x2E1C1C1E : 0x57141821;
+        return scheme.light ? 0x1C1C1C1E : 0x4A141821;
     }
 
     /** Snapshot underlying Activity page on UI thread; run pixel blur on worker thread to keep open animation 60fps. */

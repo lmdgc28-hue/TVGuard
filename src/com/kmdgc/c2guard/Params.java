@@ -5,7 +5,7 @@ package com.kmdgc.c2guard;
  * type: 0 数值(进三级滑块编辑器), 1 开关(列表内直接切换), 2 枚举选择(进三级选项页), 3 动作/子页面, 4 只读说明。
  */
 final class Params {
-    static final int T_INT = 0, T_BOOL = 1, T_CHOICE = 2, T_ACTION = 3, T_INFO = 4;
+    static final int T_INT = 0, T_BOOL = 1, T_CHOICE = 2, T_ACTION = 3, T_INFO = 4, T_FSIZE = 5, T_FCOLOR = 6;
 
     static final class Spec {
         final String key;
@@ -46,6 +46,12 @@ final class Params {
     private static Spec act(String k, String title, String sub) {
         return new Spec(k, null, title, sub, "", "", T_ACTION, 0, 0, 0, 1, 1, 1, false, null, null, null);
     }
+    private static Spec fsize(String k, String title, String sub, String desc) {
+        return new Spec(k, null, title, sub, desc, "", T_FSIZE, 0, -4, 8, 1, 2, 1, true, null, null, null);
+    }
+    private static Spec fcolor(String k, String title, String sub, String desc) {
+        return new Spec(k, null, title, sub, desc, "", T_FCOLOR, 0, 0, 0, 1, 1, 1, true, null, null, null);
+    }
     private static Spec info(String k, String title, String sub, String rightText) {
         return new Spec(k, null, title, sub, "", rightText, T_INFO, 0, 0, 0, 1, 1, 1, false, null, null, null);
     }
@@ -58,7 +64,7 @@ final class Params {
             "可选功能：让已配对蓝牙音箱在播放时自动回连（默认关闭）",
             "iOS 18 / iOS 27 视觉风格、玻璃调节与主页卡片",
             "保护白名单、权限自检与运行诊断报告",
-            "按主页、二级菜单、三级菜单分别调整中文与英文的字号和颜色"
+            "按主页、二级菜单、三级菜单调整中/英文字号（滑条实时预览）、调色盘颜色与字体样式"
     };
     static final int[] CAT_GLYPH = {Icons.GAUGE, Icons.SHIELD, Icons.SPEED, Icons.BT, Icons.PALETTE, Icons.LOCK, Icons.SLIDERS};
 
@@ -186,7 +192,8 @@ final class Params {
             act("whitelist", "自定义保护名单", "勾选永不参与清理与大户定位的应用（默认含 Aerial、AirPlay 等）"),
             act("report", "生成并查看运行报告", "包含硬件分档、权限自检、实时指标、内存排行与引擎日志"),
             info("info_perm", "权限状态", "未授权时使用只读基础监测，或授权 Shizuku", "已授权"),
-            act("restart_guard", "重载后台巡检服务", "重置并重启应用内轻量巡检循环，不重启电视")
+            act("restart_guard", "重载后台巡检服务", "重置并重启应用内轻量巡检循环，不重启电视"),
+            act("check_update", "检查更新", "连接 GitHub 仓库 lmdgc28-hue/TVGuard 检查最新 Release 与更新说明")
         },
         fontItems()
         };
@@ -194,7 +201,7 @@ final class Params {
         return raw;
     }
 
-    /** 生成「字体颜色」分类参数：主页(1)/二级菜单(2)/三级菜单(3)，各含中文大小、英文大小、中文颜色、英文颜色、英文字体 */
+    /** 生成「字体颜色」分类参数：主页(1)/二级菜单(2)/三级菜单(3)，各含中/英文滑条字号、调色盘颜色、样式与英文字体 */
     private static Spec[] fontItems() {
         String[] scopeNames = {"主页", "二级菜单", "三级菜单"};
         String[] scopeSubs = {
@@ -206,23 +213,25 @@ final class Params {
         for (int l = 1; l <= 3; l++) {
             String p = "fs_l" + l + "_";
             String nm = scopeNames[l - 1];
-            list.add(choice(p + "cjk_size", null, nm + "中文字号", scopeSubs[l - 1],
-                    "调整中文汉字与中文标点字号，不影响英文与数字。",
-                    true, FontStyle.SIZE_VALUES, FontStyle.SIZE_LABELS, null));
-            list.add(choice(p + "lat_size", null, nm + "英文大小", scopeSubs[l - 1],
-                    "调整英文、字母与数字字号，不影响中文。",
-                    true, FontStyle.SIZE_VALUES, FontStyle.SIZE_LABELS, null));
-            list.add(choice(p + "cjk_color", null, nm + "中文颜色", scopeSubs[l - 1],
-                    "10 种配色可选，浅色与深色模式自动适配对比度。",
-                    true, FontStyle.COLOR_VALUES, FontStyle.COLOR_LABELS, null));
-            list.add(choice(p + "lat_color", null, nm + "英文颜色", scopeSubs[l - 1],
-                    "调整英文与数字颜色，10 种配色可选。",
-                    true, FontStyle.COLOR_VALUES, FontStyle.COLOR_LABELS, null));
-            list.add(choice(p + "lat_font", null, nm + "英文字体", scopeSubs[l - 1],
-                    "选择英文与数字的字体家族风格。",
+            list.add(fsize(p + "cjk_size", nm + "中文字号", nm + "中文滑条字号（实时预览条）",
+                    "左右微调 ±1、上下快调 ±2（范围 -4～+8），上方样张实时预览中文大小。OK 保存写盘，返回放弃不保存。"));
+            list.add(fsize(p + "lat_size", nm + "英文大小", nm + "英文与数字滑条字号（实时预览条）",
+                    "左右微调 ±1、上下快调 ±2（范围 -4～+8），上方样张实时预览英文与数字大小，不影响中文。"));
+            list.add(fcolor(p + "cjk_color", nm + "中文颜色", "调色盘 HSV 精调 + 16 色精选色板（实时预览）",
+                    "上下切换色相、饱和度、明度与预设色板，左右调节数值。支持主题默认色与深色模式对比度保护，OK 保存。"));
+            list.add(fcolor(p + "lat_color", nm + "英文颜色", "英文与数字调色盘 + 精选色板（实时预览）",
+                    "为英文与数字单独调色，调色盘与 2D 色板实时联动，深色模式自动提亮过暗颜色。"));
+            list.add(choice(p + "cjk_style", null, nm + "中文字体样式", "跟随字重 / 半粗 / 加粗 / 斜体",
+                    "调整中文字体笔画字重或斜体倾斜样式，立即作用于该层级所有中文文字。",
+                    true, FontStyle.CJK_STYLE_VALUES, FontStyle.CJK_STYLE_LABELS, null));
+            list.add(choice(p + "lat_font", null, nm + "英文字体", "6 种英文字体家族风格",
+                    "选择英文与数字的字体家族：粗黑体、系统黑体、等宽代码、衬线罗马、等宽衬线、窄体黑体。",
                     true, FontStyle.LATIN_FONT_VALUES, FontStyle.LATIN_FONT_LABELS, null));
+            list.add(choice(p + "lat_style", null, nm + "英文样式", "常规 / 斜体 / 加粗 / 加粗斜体",
+                    "调整英文字体样式（斜体、加粗或加粗斜体），与英文字体家族叠加生效。",
+                    true, FontStyle.LAT_STYLE_VALUES, FontStyle.LAT_STYLE_LABELS, null));
         }
-        list.add(act("font_style_reset", "恢复默认字体颜色", "将主页、二级、三级菜单的中英文字号与颜色恢复默认"));
+        list.add(act("font_style_reset", "恢复默认字体设置", "一键恢复主页、二级、三级的中英文字号、颜色与字体样式为默认"));
         return list.toArray(new Spec[0]);
     }
 
@@ -254,11 +263,14 @@ final class Params {
     }
 
     static int choiceIndex(Spec p, String val) {
+        if (p.choices == null || val == null) return 0;
         for (int i = 0; i < p.choices.length; i++) if (p.choices[i].equals(val)) return i;
         return 0;
     }
 
     static int intValue(Spec p, GuardState st, AppSettings prefs) {
+        if (p.type == T_FSIZE) return Math.round(FontStyle.deltaForSizeValue(prefs.sp.getString(p.key, "0")));
+        if (p.type == T_FCOLOR) return 0;
         if (p.appPref) {
             if (FeatureFlags.isKnown(p.key)) return FeatureFlags.get(prefs.appContext, p.key) ? 1 : 0;
             if ("glass_density".equals(p.key)) return prefs.glassDensity;
@@ -270,6 +282,8 @@ final class Params {
     }
 
     static String strValue(Spec p, GuardState st, AppSettings prefs) {
+        if (p.type == T_FSIZE) return prefs.sp.getString(p.key, "0");
+        if (p.type == T_FCOLOR) return prefs.sp.getString(p.key, "def");
         if (p.appPref) {
             if ("theme_style".equals(p.key)) return prefs.uiStyle;
             if ("appearance_mode".equals(p.key)) return prefs.appearanceMode;
@@ -297,6 +311,12 @@ final class Params {
             case T_CHOICE:
                 String sv = strValue(p, st, prefs);
                 return p.choiceLabels[choiceIndex(p, sv)];
+            case T_FSIZE:
+                int off = Math.round(FontStyle.deltaForSizeValue(strValue(p, st, prefs)));
+                return off == 0 ? "标准" : (off > 0 ? "+" + off : String.valueOf(off));
+            case T_FCOLOR:
+                String fc = strValue(p, st, prefs);
+                return (fc == null || "def".equals(fc)) ? "主题默认" : fc.toUpperCase(java.util.Locale.ROOT);
             case T_INFO:
                 if ("info_shizuku".equals(p.key)) {
                     if (st.num("shz_granted", 0L) == 1L) return "已授权，真实清理可用";
@@ -319,6 +339,7 @@ final class Params {
                 if ("info_bt".equals(p.key)) return st.get("bt_state", "UNKNOWN");
                 return p.unit;
             case T_ACTION:
+                if ("check_update".equals(p.key)) return prefs.sp.getBoolean("update_available", false) ? "有新版本" : "去检查";
                 if ("shz_auth".equals(p.key)) return st.num("shz_granted", 0L) == 1L ? "已授权" : "去授权";
                 if ("shz_clean_now".equals(p.key)) return st.num("shz_granted", 0L) == 1L ? "立即清理" : "未授权";
                 if ("bt_pick".equals(p.key)) {

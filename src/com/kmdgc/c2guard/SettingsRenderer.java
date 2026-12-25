@@ -21,6 +21,18 @@ final class SettingsRenderer {
     private final RectF rf = new RectF();
     private final Path clip = new Path();
     private final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint thumbShaderPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final android.graphics.Matrix thumbMat = new android.graphics.Matrix();
+    private final java.util.HashMap<Bitmap, android.graphics.BitmapShader> thumbShaders = new java.util.HashMap<>();
+    private final Paint previewPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+    private final Paint barShaderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Matrix barMat = new android.graphics.Matrix();
+    private android.graphics.LinearGradient hueGrad = null, satGrad = null, valGrad = null;
+    private int lastGradHue = -1, lastGradSat = -1, lastGradVal = -1;
+    private Bitmap paletteBmp = null;
+    private final int[] palettePx = new int[160 * 100];
+    private android.graphics.BitmapShader paletteShader = null;
+    private int lastPaletteHue = -1;
 
     String lanUrl = "";
     boolean lanRunning = false;
@@ -180,7 +192,7 @@ final class SettingsRenderer {
 
     private int paramColor(String key, int cat, Palette pal) {
         if (key == null) return 0xFF8E8E93;
-        if (key.startsWith("fs_")) return key.contains("color") ? pal.pink : (key.endsWith("size") ? pal.indigo : pal.teal);
+        if (key.startsWith("fs_")) return key.contains("color") ? pal.pink : (key.endsWith("size") ? pal.indigo : (key.endsWith("style") ? pal.teal : pal.purple));
         if (key.equals("font_style_reset")) return pal.orange;
         if (key.equals("restart_guard")) return pal.accent;
         if (key.equals("custom_cards")) return pal.indigo;
@@ -202,6 +214,11 @@ final class SettingsRenderer {
     }
 
     private int paramGlyph(Params.Spec p, int cat) {
+        if (p.key != null && p.key.startsWith("fs_")) {
+            if (p.key.endsWith("cjk_color") || p.key.endsWith("lat_color")) return Icons.PALETTE;
+            if (p.key.endsWith("size")) return Icons.SLIDERS;
+            return Icons.DOC;
+        }
         switch (p.key) {
             case "font_style_reset": return Icons.REFRESH;
             case "glass_wallpaper": return Icons.PALETTE;
@@ -364,6 +381,15 @@ final class SettingsRenderer {
                         vcol = pal.label;
                     } else if (val.length() == 0) val = "";
                 }
+                if (p.type == Params.T_FCOLOR) {
+                    String cv = s.valStr(p, st, prefs);
+                    int dotC = FontStyle.swatchColor(cv, pal.light);
+                    if (dotC == 0) dotC = pal.label2;
+                    float vwNow = k.measure(val, UiTokens.FS_BODY, pal.glass ? 1 : 0);
+                    float dotCx = valRight - Math.min(vwNow, valMaxW) - 28f;
+                    k.circle(c, dotCx, cy, 9.5f, dotC);
+                    k.ring(c, dotCx, cy, 9.5f, 1.2f, pal.light ? 0x33000000 : 0x44FFFFFF);
+                }
                 k.txtBoxR(c, val, valRight, cy + 5f, valMaxW, UiTokens.FS_BODY, vcol, pal.glass ? 1 : 0);
                 if (p.type != Params.T_INFO) k.chevronR(c, CR - 32f, cy, pal.chevron);
             }
@@ -410,6 +436,8 @@ final class SettingsRenderer {
         k.txtBoxC(c, s.saving ? "保存中…" : "保存", 1168f, 51f, 90f, 15.5f, pal.accent, 4);
 
         if (p.type == Params.T_INT) drawIntEditor(k, c, s, st, prefs, pal, catName, glassParam, liveWallpaperBg);
+        else if (p.type == Params.T_FSIZE) drawFontSizeEditor(k, c, s, st, prefs, pal);
+        else if (p.type == Params.T_FCOLOR) drawFontColorEditor(k, c, s, st, prefs, pal);
         else drawChoiceEditor(k, c, s, pal, catName, glassParam, liveWallpaperBg);
     }
 
@@ -441,7 +469,7 @@ final class SettingsRenderer {
         drawEditorSurfaceCard(k, c, pal, groupTop, 648f);
         float innerL = CL + 40f, innerR = CR - 40f, innerW = innerR - innerL;
 
-        float animVal = s.editValAnim >= 0f ? s.editValAnim : s.editIntVal;
+        float animVal = s.editValAnim > -900f ? s.editValAnim : s.editIntVal;
         float valBaseline = groupTop + 88f;
         k.valueUnit(c, String.valueOf(s.editIntVal), p.unit, innerL, valBaseline, UiTokens.FS_METRIC_XL, UiTokens.FS_METRIC, textPrimary, valCol(pal), innerL + 640f);
 
@@ -516,6 +544,229 @@ final class SettingsRenderer {
                 s.saving ? "正在保存…" : "左右微调，上下粗调", false);
     }
 
+    private int fontLevelOfKey(String key) {
+        if (key != null && key.startsWith("fs_l1_")) return 1;
+        if (key != null && key.startsWith("fs_l2_")) return 2;
+        return 3;
+    }
+
+    /** 第 5 项：字号连续滑条编辑器（-4～+8 实时预览条 + 当前层级样张实时大小预览，不写盘直到 OK）。 */
+    private void drawFontSizeEditor(CanvasKit k, Canvas c, SettingsState s, GuardState st, AppSettings prefs, Palette pal) {
+        Params.Spec p = s.editParam;
+        if (p == null) return;
+        int lv = fontLevelOfKey(p.key);
+        boolean cjk = p.key.contains("cjk");
+        int prevLevel = k.fontLevel;
+        k.fontLevel = lv;
+
+        // 上方玻璃实时预览大卡
+        drawGroupCard(k, c, pal, CL, 86f, CR, 280f, groupRadius(pal));
+        k.txtBoxL(c, p.title + " · 实时预览", CL + 28f, 118f, CW - 340f, UiTokens.FS_BODY, pal.label2, 1);
+        int off = s.editIntVal;
+        String offTxt = off == 0 ? "标准 0" : (off > 0 ? "+" + off : String.valueOf(off));
+        float tagW = k.measure(offTxt, UiTokens.FS_BODY, 2) + 40f;
+        k.round(c, CR - 28f - tagW, 98f, CR - 28f, 132f, 17f, pal.accentSoft);
+        k.txtBoxC(c, offTxt, CR - 28f - tagW / 2f, 120f, tagW - 12f, UiTokens.FS_BODY, pal.accent, 2);
+
+        // 样张交给 CanvasKit.drawRich 按 previewMap 中的当前偏移绘制（不在 size 里重复加偏移，避免 2 倍偏移）
+        String l1 = cjk ? "守护流畅运行" : "Aa 0123 GiB 45%";
+        String l2 = cjk ? "当前中文字体大小实时预览 · 观感清晰" : "AaBbCc 012345 · Live Font Size Preview";
+        k.txtBoxL(c, l1, CL + 32f, 186f, CW - 64f, 32f, pal.label, 1);
+        k.txtBoxL(c, l2, CL + 32f, 238f, CW - 64f, 17f, pal.label2, 0);
+        k.fontLevel = prevLevel;
+
+        // 下方滑条玻璃卡
+        drawGroupCard(k, c, pal, CL, 298f, CR, 636f, groupRadius(pal));
+        float innerL = CL + 40f, innerR = CR - 40f, innerW = innerR - innerL;
+        float animVal = s.editValAnim > -900f ? s.editValAnim : s.editIntVal;
+        String bigVal = off == 0 ? "标准" : (off > 0 ? "+" + off : String.valueOf(off));
+        k.valueUnit(c, bigVal, "偏移量", innerL, 380f, UiTokens.FS_METRIC_XL, UiTokens.FS_BODY, pal.label, valCol(pal), innerL + 420f);
+        k.txtBoxR(c, "保存值 " + Params.displayValue(p, st, prefs) + "  ·  预览即见效果", innerR, 372f, 520f, UiTokens.FS_BODY, valCol(pal), 0);
+
+        float tl = innerL + 12f, tr = innerR - 12f, ty = 464f;
+        int trackBgCol = pal.glass ? (pal.light ? 0x38FFFFFF : 0x3AFFFFFF) : pal.trackOff;
+        k.round(c, tl, ty - 4f, tr, ty + 4f, 4f, trackBgCol);
+        float ratio = (animVal - p.min) / (float) (p.max - p.min);
+        float kx = tl + (tr - tl) * Colors.clamp01(ratio);
+        float zeroX = tl + (tr - tl) * ((0f - p.min) / (float) (p.max - p.min));
+        k.round(c, Math.min(zeroX, kx), ty - 4f, Math.max(zeroX + 4f, kx), ty + 4f, 4f, pal.accent);
+
+        // 标准 0 刻度线与标签
+        k.line(c, zeroX, ty - 24f, zeroX, ty - 10f, pal.green, 2.6f);
+        k.txtBoxC(c, "标准 0", zeroX, ty - 30f, 120f, UiTokens.FS_CAPTION, pal.green, 1);
+
+        k.circle(c, kx, ty + 2.5f, 18.5f, 0x26000000);
+        k.circle(c, kx, ty, 17.5f, 0xFFFFFFFF);
+        k.ring(c, kx, ty, 21f, 2.8f, pal.accent);
+        if (pal.glass) k.circle(c, kx - 4f, ty - 5f, 5f, 0x99FFFFFF);
+        k.ring(c, kx, ty, 17.5f, 1f, 0x14000000);
+
+        k.txtBoxL(c, "最小 " + p.min, tl - 4f, ty + 34f, 200f, UiTokens.FS_CAPTION, valCol(pal), 0);
+        k.txtBoxR(c, "最大 +" + p.max, tr + 4f, ty + 34f, 200f, UiTokens.FS_CAPTION, valCol(pal), 0);
+
+        float boxTop = ty + 66f;
+        k.round(c, innerL, boxTop, innerR, boxTop + 66f, 14f, pal.light ? 0x66FFFFFF : 0x55333B4A);
+        k.circle(c, innerL + 24f, boxTop + 33f, 10f, pal.accentSoft);
+        k.txtBoxC(c, "i", innerL + 24f, boxTop + 37.5f, 14f, 12f, pal.accent, 2);
+        String[] hl = k.wrapLines("预览期间只改内存不落盘：按 BACK 立即还原为该层级原设置；按 OK 才保存并对" + (cjk ? "中文汉字与标点" : "英文、字母与数字") + "生效。MENU 快速回到标准 0。", innerW - 88f, UiTokens.FS_CAPTION, 0, 2);
+        float by = hl.length > 1 ? boxTop + 27f : boxTop + 38f;
+        for (int i = 0; i < hl.length && i < 2; i++) k.txtBoxL(c, hl[i], innerL + 44f, by + i * 21f, innerW - 88f, UiTokens.FS_CAPTION, pal.label2, 0);
+
+        drawBottomBar(k, c, pal, "左右微调 ±1   上下快调 ±2   MENU 标准 0   OK 保存   返回放弃", "实时预览中 · 未写盘", pal.glass);
+    }
+
+    /** 第 5 项：调色盘编辑器（实时预览卡 + 2D 饱和度×明度色板 + HSV 渐变滑条 + 4×4 精选预设色板）。 */
+    private void drawFontColorEditor(CanvasKit k, Canvas c, SettingsState s, GuardState st, AppSettings prefs, Palette pal) {
+        Params.Spec p = s.editParam;
+        if (p == null) return;
+        int lv = fontLevelOfKey(p.key);
+        boolean cjkParam = p.key.contains("cjk_color");
+        float x0 = CL, x1 = CL + 540f;
+        float rx = x1 + 24f, rr = CR;
+
+        int defTextCol = cjkParam ? pal.label : pal.label;
+        int effColor = FontStyle.colorValue(appCtx != null ? appCtx : k.pal.appContext, lv, cjkParam, defTextCol, pal.light);
+
+        // 1. 左上：实时预览卡（预览色 + 当前字号样式）
+        drawGroupCard(k, c, pal, x0, 86f, x1, 246f, groupRadius(pal));
+        k.txtBoxL(c, "实时颜色预览", x0 + 26f, 116f, 260f, UiTokens.FS_BODY, pal.label2, 1);
+        k.txtBoxR(c, "深色对比保护已开", x1 - 26f, 116f, 240f, UiTokens.FS_CAPTION, pal.green, 1);
+        String sample = cjkParam ? "流畅守护字体" : "Aa 0123 58%";
+        float fsz = (cjkParam ? 32f : 34f) + FontStyle.sizeDelta(appCtx, lv, cjkParam);
+        previewPaint.setShader(null);
+        previewPaint.setColor(effColor);
+        previewPaint.setTextSize(Math.max(16f, fsz));
+        previewPaint.setTypeface(cjkParam ? FontStyle.cjkTypeface(appCtx, lv, 1) : FontStyle.latinTypeface(appCtx, lv, 1));
+        previewPaint.setTextSkewX(cjkParam ? FontStyle.cjkSkewX(appCtx, lv) : 0f);
+        previewPaint.setTextAlign(Paint.Align.LEFT);
+        previewPaint.setStyle(Paint.Style.FILL);
+        c.drawText(sample, x0 + 26f, 174f, previewPaint);
+
+        String hexLabel = "def".equals(s.editColorVal) ? "跟随主题默认色" : ("HEX " + s.editColorVal.toUpperCase(java.util.Locale.ROOT));
+        // 实际生效色圆点与 hex 文字间距 28px+
+        k.circle(c, x0 + 36f, 210f, 10f, effColor);
+        k.ring(c, x0 + 36f, 210f, 10f, 1.2f, pal.light ? 0x33000000 : 0x44FFFFFF);
+        k.txtBoxL(c, hexLabel + "（样张已应用当前生效色）", x0 + 64f, 215f, x1 - x0 - 90f, UiTokens.FS_CAPTION, pal.label2, 0);
+
+        // 2. 左下：2D 饱和度(横) × 明度(纵) 调色板
+        drawGroupCard(k, c, pal, x0, 262f, x1, 518f, groupRadius(pal));
+        k.txtBoxL(c, "二维调色板", x0 + 26f, 290f, 220f, UiTokens.FS_BODY, pal.label, 1);
+        k.txtBoxR(c, "横轴饱和度 · 纵轴明度", x1 - 26f, 290f, 300f, UiTokens.FS_CAPTION, pal.label2, 0);
+        float bx = x0 + 26f, by = 302f, bw = (x1 - x0) - 52f, bh = 192f;
+        if (paletteBmp == null) {
+            paletteBmp = Bitmap.createBitmap(160, 100, Bitmap.Config.ARGB_8888);
+            lastPaletteHue = -1;
+        }
+        if (lastPaletteHue != s.editH) {
+            lastPaletteHue = s.editH;
+            for (int py = 0; py < 100; py++) {
+                float v = 1f - py / 99f;
+                for (int px = 0; px < 160; px++) {
+                    float sat = px / 159f;
+                    palettePx[py * 160 + px] = android.graphics.Color.HSVToColor(new float[]{s.editH, sat, v});
+                }
+            }
+            paletteBmp.setPixels(palettePx, 0, 160, 0, 0, 160, 100);
+        }
+        if (paletteShader == null) paletteShader = new android.graphics.BitmapShader(paletteBmp, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP);
+        barMat.reset();
+        barMat.postScale(bw / 160f, bh / 100f);
+        barMat.postTranslate(bx, by);
+        paletteShader.setLocalMatrix(barMat);
+        barShaderPaint.setShader(paletteShader);
+        rf.set(bx, by, bx + bw, by + bh);
+        c.drawRoundRect(rf, 14f, 14f, barShaderPaint);
+        barShaderPaint.setShader(null);
+        k.strokeRound(c, bx, by, bx + bw, by + bh, 14f, pal.light ? 0x22000000 : 0x33FFFFFF, 1.2f);
+        float curX = bx + bw * (s.editS / 100f), curY = by + bh * (1f - s.editV / 100f);
+        k.circle(c, curX, curY, 12.5f, 0xFFFFFFFF);
+        k.circle(c, curX, curY, 9f, android.graphics.Color.HSVToColor(new float[]{s.editH, s.editS / 100f, s.editV / 100f}));
+        k.ring(c, curX, curY, 12.5f, 2f, pal.accent);
+        if (s.colorZone == 1 || s.colorZone == 2) k.focusRing(c, bx, by, bx + bw, by + bh, 14f, 0.85f);
+
+        // 3. 左下信息卡：当前焦点调节项说明 + 当前预设色名称
+        drawGroupCard(k, c, pal, x0, 534f, x1, 636f, groupRadius(pal));
+        String[] zoneTips = {
+                "当前项：色相 Hue（左右 ±4°，360° 彩虹循环）",
+                "当前项：饱和度（左右 ±5%，色越纯越鲜艳）",
+                "当前项：明度（左右 ±5%，最低 20% 防黑死）",
+                "当前项：精选色板（左右循环选色，含主题默认）"
+        };
+        k.txtBoxL(c, zoneTips[s.colorZone], x0 + 26f, 570f, x1 - x0 - 52f, UiTokens.FS_BODY, pal.accent, 1);
+        String selInfo = s.editPresetIdx == 0 && "def".equals(s.editColorVal) ? "当前色板选中：主题默认（跟随界面配色）"
+                : ("HEX " + s.editColorVal.toUpperCase(java.util.Locale.ROOT) + " · 未按 OK 前不影响其他页面");
+        k.txtBoxL(c, selInfo, x0 + 26f, 606f, x1 - x0 - 52f, UiTokens.FS_CAPTION, pal.label2, 0);
+
+        // 4. 右上：三条渐变滑条（色相 / 饱和度 / 明度）
+        drawGroupCard(k, c, pal, rx, 86f, rr, 392f, groupRadius(pal));
+        if (hueGrad == null) {
+            hueGrad = new android.graphics.LinearGradient(0f, 0f, 1f, 0f,
+                    new int[]{0xFFFF0000, 0xFFFFFF00, 0xFF00FF00, 0xFF00FFFF, 0xFF0000FF, 0xFFFF00FF, 0xFFFF0000},
+                    new float[]{0f, 1f/6f, 2f/6f, 3f/6f, 4f/6f, 5f/6f, 1f}, android.graphics.Shader.TileMode.CLAMP);
+        }
+        if (lastGradHue != s.editH || lastGradSat != s.editS || lastGradVal != s.editV) {
+            lastGradHue = s.editH; lastGradSat = s.editS; lastGradVal = s.editV;
+            satGrad = new android.graphics.LinearGradient(0f, 0f, 1f, 0f,
+                    new int[]{android.graphics.Color.HSVToColor(new float[]{s.editH, 0f, s.editV / 100f}),
+                              android.graphics.Color.HSVToColor(new float[]{s.editH, 1f, s.editV / 100f})},
+                    null, android.graphics.Shader.TileMode.CLAMP);
+            valGrad = new android.graphics.LinearGradient(0f, 0f, 1f, 0f,
+                    new int[]{0xFF000000, android.graphics.Color.HSVToColor(new float[]{s.editH, s.editS / 100f, 1f})},
+                    null, android.graphics.Shader.TileMode.CLAMP);
+        }
+        String[] barNames = {"色相 H", "饱和 S", "明度 V"};
+        String[] barVals = {s.editH + "°", s.editS + "%", s.editV + "%"};
+        android.graphics.LinearGradient[] grads = {hueGrad, satGrad, valGrad};
+        float[] positions = {s.editH / 360f, s.editS / 100f, s.editV / 100f};
+        float bL = rx + 108f, bR = rr - 30f;
+        for (int i = 0; i < 3; i++) {
+            float ty = 140f + i * 80f;
+            k.txtBoxL(c, barNames[i], rx + 26f, ty + 5f, 80f, UiTokens.FS_BODY, s.colorZone == i ? pal.accent : pal.label, 1);
+            k.txtBoxR(c, barVals[i], bR, ty - 15f, 120f, UiTokens.FS_CAPTION, valCol(pal), 0);
+            barMat.reset();
+            barMat.postScale(bR - bL, 20f);
+            barMat.postTranslate(bL, ty - 10f);
+            grads[i].setLocalMatrix(barMat);
+            barShaderPaint.setShader(grads[i]);
+            rf.set(bL, ty - 10f, bR, ty + 10f);
+            c.drawRoundRect(rf, 10f, 10f, barShaderPaint);
+            barShaderPaint.setShader(null);
+            k.strokeRound(c, bL, ty - 10f, bR, ty + 10f, 10f, pal.light ? 0x1A000000 : 0x2EFFFFFF, 1f);
+            float kx = bL + (bR - bL) * Colors.clamp01(positions[i]);
+            k.circle(c, kx, ty, 14f, 0xFFFFFFFF);
+            k.ring(c, kx, ty, 14f, 2.4f, pal.accent);
+            k.ring(c, kx, ty, 8f, 1.5f, android.graphics.Color.HSVToColor(new float[]{s.editH, s.editS / 100f, s.editV / 100f}));
+            if (s.colorZone == i) k.focusRing(c, bL - 6f, ty - 16f, bR + 6f, ty + 16f, 14f, 1f);
+        }
+
+        // 5. 右下：4×4 精选预设色板（第 0 个主题默认）
+        drawGroupCard(k, c, pal, rx, 408f, rr, 636f, groupRadius(pal));
+        k.txtBoxL(c, "精选色板 · 主题默认", rx + 24f, 436f, 320f, UiTokens.FS_BODY, pal.label, 1);
+        k.txtBoxR(c, s.colorZone == 3 ? "左右循环选色中" : "上下切到色板行调节", rr - 24f, 436f, 230f, UiTokens.FS_CAPTION, s.colorZone == 3 ? pal.accent : pal.label2, 0);
+        int n = FontStyle.PALETTE_PRESETS.length;
+        float gL = rx + 24f, gR = rr - 24f, cellW = (gR - gL) / 4f;
+        for (int idx = 0; idx < n; idx++) {
+            int row = idx / 4, col = idx % 4;
+            float cx = gL + cellW * (col + 0.5f), cy = 472f + row * 40f;
+            String val = FontStyle.PALETTE_PRESETS[idx];
+            if ("def".equals(val)) {
+                k.circle(c, cx, cy, 12f, pal.glass ? (pal.light ? 0x99FFFFFF : 0x553A4254) : pal.card);
+                k.ring(c, cx, cy, 12f, 1.6f, pal.accent);
+                k.txtBoxC(c, "默", cx, cy + 4.5f, 18f, 11f, pal.accent, 2);
+            } else {
+                int sc = FontStyle.swatchColor(val, pal.light);
+                k.circle(c, cx, cy, 12f, sc);
+                k.ring(c, cx, cy, 12f, 1f, pal.light ? 0x24000000 : 0x38FFFFFF);
+            }
+            if (s.colorZone == 3 && s.editPresetIdx == idx) {
+                k.focusRing(c, cx - 15f, cy - 15f, cx + 15f, cy + 15f, 15f, 1f);
+            }
+        }
+
+        drawBottomBar(k, c, pal, "上下切调节项   左右调色/选色   MENU 默认色   OK 保存   返回放弃",
+                "调节：" + new String[]{"色相", "饱和度", "明度", "色板"}[s.colorZone], pal.glass);
+    }
+
     private String firstSentence(String desc) {
         if (desc == null) return "";
         String[] parts = desc.split("\n");
@@ -588,6 +839,25 @@ final class SettingsRenderer {
 
     private static final float TW_ = 320f, TH_ = 180f;
 
+    /** 用缓存 BitmapShader + drawRoundRect 画圆角缩略图（避免 clipPath 在软件快照 Canvas 上触发蒙版光栅化）。 */
+    private void drawRoundedThumb(Canvas c, Bitmap bm, float x, float y, float w, float h, float rad) {
+        android.graphics.BitmapShader sh = thumbShaders.get(bm);
+        if (sh == null) {
+            if (thumbShaders.size() > 48) thumbShaders.clear();
+            sh = new android.graphics.BitmapShader(bm, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP);
+            thumbShaders.put(bm, sh);
+        }
+        float scale = Math.max(w / bm.getWidth(), h / bm.getHeight());
+        thumbMat.reset();
+        thumbMat.postScale(scale, scale);
+        thumbMat.postTranslate(x + (w - bm.getWidth() * scale) * 0.5f, y + (h - bm.getHeight() * scale) * 0.5f);
+        sh.setLocalMatrix(thumbMat);
+        thumbShaderPaint.setShader(sh);
+        rf.set(x, y, x + w, y + h);
+        c.drawRoundRect(rf, rad, rad, thumbShaderPaint);
+        thumbShaderPaint.setShader(null);
+    }
+
     private void drawWallpaperGallery(CanvasKit k, Canvas c, SettingsState s, AppSettings prefs, Palette pal) {
         if (pal.glass) {
             k.backCircle(c, 56f, 41f, 27f, false);
@@ -651,18 +921,14 @@ final class SettingsRenderer {
             boolean active = wpId.equals(prefs.glassWallpaper);
             float rad = pal.glass ? 22f : 14f;
 
-            k.round(c, x + 2f, y + 6f, x + TW_ + 2f, y + TH_ + 10f, rad, 0x2C000000);
-            int save = c.save();
-            rf.set(x, y, x + TW_, y + TH_);
-            clip.reset(); clip.addRoundRect(rf, rad, rad, Path.Direction.CW);
-            c.clipPath(clip);
+            k.round(c, x + 2f, y + 6f, x + TW_ + 2f, y + TH_ + 10f, rad, 0x12000000);
             Bitmap bm = Wallpapers.peekThumb(appCtx, wpId, (int) TW_, (int) TH_);
-            if (bm != null && !bm.isRecycled()) c.drawBitmap(bm, null, rf, bmpPaint);
-            else {
+            if (bm != null && !bm.isRecycled()) {
+                drawRoundedThumb(c, bm, x, y, TW_, TH_, rad);
+            } else {
                 k.round(c, x, y, x + TW_, y + TH_, rad, pal.light ? 0xD8E8ECF5 : 0xFF2A3040);
                 k.txtBoxC(c, "载入中…", cxSafe(x), y + TH_ / 2f + 5f, TW_ - 20f, 12f, pal.label2, 1);
             }
-            c.restoreToCount(save);
             k.strokeRound(c, x, y, x + TW_, y + TH_, rad, pal.light ? 0x1A000000 : 0x26FFFFFF, 1f);
 
             // Applied wallpaper: neutral dark check badge only (no extra blue ring)
@@ -846,13 +1112,8 @@ final class SettingsRenderer {
             for (int i = 1; i < reqIdsBuf.length; i++) reqIdsBuf[i] = null;
             Wallpapers.requestThumbsAsync(appCtx, reqIdsBuf, 172, 96);
             float tx = rx + 20f, ty = 416f, tw = 172f, th = 96f;
-            int cs = c.save();
-            rf.set(tx, ty, tx + tw, ty + th);
-            clip.reset(); clip.addRoundRect(rf, 14f, 14f, Path.Direction.CW);
-            c.clipPath(clip);
             Bitmap bm = Wallpapers.peekThumb(appCtx, latest, (int) tw, (int) th);
-            if (bm != null && !bm.isRecycled()) c.drawBitmap(bm, null, rf, bmpPaint);
-            c.restoreToCount(cs);
+            if (bm != null && !bm.isRecycled()) drawRoundedThumb(c, bm, tx, ty, tw, th, 14f);
             k.txtBoxL(c, "最新壁纸已就绪", tx + tw + 20f, ty + 34f, rr - (tx + tw + 20f) - 20f, 17f, pal.label, 4);
             k.txtBoxL(c, "本次已传 " + s.upSessionCount + " 张，自定义组共 " + cCount + " 张", tx + tw + 20f, ty + 64f, rr - (tx + tw + 20f) - 20f, UiTokens.FS_CAPTION, pal.label2, 0);
         } else {

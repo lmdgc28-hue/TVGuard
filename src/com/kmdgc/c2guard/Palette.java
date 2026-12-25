@@ -45,7 +45,7 @@ final class Palette {
     private final Bitmap glassBg = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
     private final Bitmap glassBgPrev = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
     private final Canvas glassBgPrevCanvas = new Canvas(glassBgPrev);
-    private final Bitmap glassBgBlur = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
+    final Bitmap glassBgBlur = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
     private String glassBgKey = "";
 
     // Wallpaper crossfade (1 = settled on current wallpaper) & smoothed glass density for 60fps slider morph
@@ -207,6 +207,9 @@ final class Palette {
         chevron = ts.textTertiary;
     }
 
+    Bitmap glassBlurBitmap() { return glassBgBlur; }
+    float cardTintAlpha() { return glassTintAlpha(densTNorm < 0f ? 0.6f : densTNorm, light); }
+
     private static float glassTintAlpha(float densT, boolean light) {
         // tvOS-style vibrant frosted material: bright/calm enough for 10-foot legibility, still translucent
         return (light ? 0.34f : 0.30f) + densT * (light ? 0.30f : 0.34f);
@@ -257,7 +260,7 @@ final class Palette {
         Canvas bc = new Canvas(glassBg);
 
         if ((Wallpapers.isOfficial(wpId) || Wallpapers.isCustom(wpId)) && appContext != null) {
-            Bitmap next = Wallpapers.decodeFullAsset(appContext, wpId);
+            Bitmap next = Wallpapers.decodeAssetSampled(appContext, wpId, BW, BH);
             if (next != null) {
                 Wallpapers.drawCenterCrop(bc, next, 0f, 0f, (float) BW, (float) BH);
                 next.recycle();
@@ -421,6 +424,11 @@ final class Palette {
     }
 
     void drawGlassSurface(Canvas c, float l, float t, float r, float b, float rad, float intensity) {
+        if (!c.isHardwareAccelerated()) {
+            // 软件快照 Canvas（切页过渡 / 模糊底快照）走极速 Blit 路径：避免 BitmapShader + 多层渐变在 CPU 逐像素光栅化
+            drawGlassSurfaceSnapshot(c, l, t, r, b, rad);
+            return;
+        }
         drawSoftShadow(c, l, t, r, b, rad);
 
         rf.set(l, t, r, b);
@@ -446,6 +454,23 @@ final class Palette {
             rimPaint.setShader(null);
             rimPaint.setStyle(Paint.Style.FILL);
         }
+    }
+
+    void drawGlassSurfaceSnapshot(Canvas c, float l, float t, float r, float b, float rad) {
+        rf.set(l, t, r, b);
+        if (glass && !glassBgBlur.isRecycled()) {
+            c.drawBitmap(glassBgBlur, null, rf, bmpPaint);
+        }
+        float curDens = densAnim < 0f ? densTNorm : densAnim;
+        float tintA = glassTintAlpha(curDens, light);
+        tintPaint.setColor((light ? 0x00FFFFFF : 0x001A1E2B) | (alphaByte(tintA) << 24));
+        c.drawRoundRect(rf, rad, rad, tintPaint);
+        rimPaint.setStyle(Paint.Style.STROKE);
+        rimPaint.setShader(null);
+        rimPaint.setStrokeWidth(1.4f);
+        rimPaint.setColor(light ? 0x8AFFFFFF : 0x3AFFFFFF);
+        c.drawRoundRect(rf, rad, rad, rimPaint);
+        rimPaint.setStyle(Paint.Style.FILL);
     }
 
     /** 正圆形真液态玻璃镜头（用于 iOS 27 悬浮返回按钮）。 */
