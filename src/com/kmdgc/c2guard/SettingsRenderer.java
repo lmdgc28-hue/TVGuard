@@ -722,7 +722,7 @@ final class SettingsRenderer {
         for (int i = 0; i < 3; i++) {
             float ty = 140f + i * 80f;
             k.txtBoxL(c, barNames[i], rx + 26f, ty + 5f, 80f, UiTokens.FS_BODY, s.colorZone == i ? pal.accent : pal.label, 1);
-            k.txtBoxR(c, barVals[i], bR, ty - 15f, 120f, UiTokens.FS_CAPTION, valCol(pal), 0);
+            k.txtBoxR(c, barVals[i], bR, ty - 23f, 120f, UiTokens.FS_CAPTION, valCol(pal), 0);
             barMat.reset();
             barMat.postScale(bR - bL, 20f);
             barMat.postTranslate(bL, ty - 10f);
