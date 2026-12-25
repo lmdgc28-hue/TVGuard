@@ -131,16 +131,20 @@ final class DiagnosticPanel {
         headerTitle.setTypeface(UiTokens.typeface(2));
         headerTitle.setPadding(dp(DesignTokens.XS), dp(DesignTokens.XS), dp(DesignTokens.XS), dp(DesignTokens.XS));
         header.addView(headerTitle, new LinearLayout.LayoutParams(0, -2, 1));
-        header.addView(button(R.string.diag_close, v -> closePanel()));
+        Button closeBtn = button(R.string.diag_close, v -> closePanel());
+        if (theme.glass) closeBtn.setBackground(new GlassDrawable(closeBtn, activity.paletteInstance(), theme, 1, dp(UiTokens.R_FULL)));
+        header.addView(closeBtn);
         root.addView(header);
         nav = column();
-        root.addView(nav, new LinearLayout.LayoutParams(-1, -2));
-        statusBanner = label(pageBanner(page), DesignTokens.SMALL_SP, theme.accent);
+        LinearLayout.LayoutParams navLp = new LinearLayout.LayoutParams(-1, -2);
+        navLp.setMargins(0, 0, 0, dp(6));
+        root.addView(nav, navLp);
+        statusBanner = label(pageBanner(page), DesignTokens.SMALL_SP, theme.text2);
         statusBanner.setTag("statusBanner");
-        statusBanner.setPadding(dp(DesignTokens.MD), dp(DesignTokens.SM), dp(DesignTokens.MD), dp(DesignTokens.SM));
-        statusBanner.setBackground(theme.glass ? glassBg(statusBanner, 2, UiTokens.R_MD) : boxBg(theme.accentSoft, theme.accentSoft, UiTokens.R_SM, 1));
+        statusBanner.setPadding(dp(DesignTokens.XS), dp(4), dp(DesignTokens.XS), dp(4));
+        statusBanner.setBackground(new android.graphics.drawable.ColorDrawable(0));
         LinearLayout.LayoutParams blp2 = new LinearLayout.LayoutParams(-1, -2);
-        blp2.setMargins(0, 0, 0, dp(DesignTokens.SM));
+        blp2.setMargins(0, 0, 0, dp(DesignTokens.XS));
         root.addView(statusBanner, blp2);
         renderNav();
         scroll = new FocusFollowScrollView(activity, this);
@@ -273,7 +277,12 @@ final class DiagnosticPanel {
         nav.setVisibility(show ? View.VISIBLE : View.GONE);
         if (!show) return;
         LinearLayout r = row();
-        r.setPadding(0, dp(1), 0, dp(4));
+        r.setPadding(dp(4), dp(4), dp(4), dp(4));
+        android.graphics.drawable.GradientDrawable track = new android.graphics.drawable.GradientDrawable();
+        track.setColor(theme.glass ? (theme.light ? 0x42FFFFFF : 0x26FFFFFF) : theme.inset);
+        track.setCornerRadius(dp(UiTokens.R_FULL));
+        track.setStroke(Math.max(1, dp(1)), theme.glass ? (theme.light ? 0x3AFFFFFF : 0x18FFFFFF) : theme.sep);
+        r.setBackground(track);
         for (int i = 0; i < NAV_PAGES.length; i++) {
             final int p = NAV_PAGES[i];
             boolean selected = p == page;
@@ -284,7 +293,7 @@ final class DiagnosticPanel {
             });
             chip.setTag("nav_" + p);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            lp.setMargins(dp(3), dp(2), dp(3), dp(2));
+            lp.setMargins(dp(2), dp(1), dp(2), dp(1));
             r.addView(chip, lp);
         }
         nav.addView(r);
@@ -301,8 +310,8 @@ final class DiagnosticPanel {
         b.setPadding(dp(8), dp(DesignTokens.SM), dp(8), dp(DesignTokens.SM));
         b.setStateListAnimator(null);
         final Drawable normalBg = selected ? selectedDrawable(b)
-                : glassBg(b, 1, UiTokens.R_FULL);
-        final int normalText = selected ? (theme.light ? theme.onPrimaryContainer : 0xFFFFFFFF) : theme.text;
+                : new android.graphics.drawable.ColorDrawable(0);
+        final int normalText = selected ? (theme.light ? 0xFF111114 : 0xFFFFFFFF) : theme.text;
         b.setTextColor(new android.content.res.ColorStateList(new int[][]{
                 new int[]{android.R.attr.state_focused},
                 new int[]{android.R.attr.state_pressed},
@@ -343,31 +352,32 @@ final class DiagnosticPanel {
 
     // ---------------- OVERVIEW (简约总览：状态摘要 + 4 指标 + 快捷操作；细分功能已拆成独立二级入口) ----------------
     private void renderOverview() {
-        statusBox = label("", DesignTokens.BODY_SP, theme.text);
-        statusBox.setMinHeight(dp(48));
-        statusBox.setPadding(dp(DesignTokens.MD), dp(10), dp(DesignTokens.MD), dp(10));
+        statusBox = label("", DesignTokens.SMALL_SP, theme.text2);
+        statusBox.setPadding(dp(DesignTokens.XS), dp(2), dp(DesignTokens.XS), dp(6));
         statusBox.setLineSpacing(dp(2), 1.05f);
-        statusBox.setBackground(glassBg(statusBox, 1, UiTokens.R_MD));
+        statusBox.setBackground(new android.graphics.drawable.ColorDrawable(0));
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(-1, -2);
-        sLp.setMargins(0, dp(2), 0, dp(DesignTokens.XS));
+        sLp.setMargins(0, 0, 0, dp(DesignTokens.XS));
         content.addView(statusBox, sLp);
 
         // 4 个实时指标小卡（含迷你趋势）
         int[] names = { R.string.diag_memory, R.string.diag_swap, R.string.diag_temperature, R.string.diag_net_latency };
         boolean trends = preferences(activity).getBoolean("trends", true);
         LinearLayout metricRow = row();
+        metricRow.setGravity(Gravity.TOP);
         for (int i = 0; i < 4; i++) {
             LinearLayout card = column();
-            card.setPadding(dp(UiTokens.SP3), dp(UiTokens.SP3), dp(UiTokens.SP3), dp(UiTokens.SP3));
+            card.setPadding(dp(14), dp(12), dp(14), dp(12));
             card.setBackground(glassBg(card, 0, UiTokens.R_LG));
             card.addView(label(names[i], DesignTokens.SMALL_SP, theme.text2));
             metricValues[i] = label(R.string.diag_unavailable, DesignTokens.BODY_SP, theme.text);
             metricValues[i].setTypeface(UiTokens.typeface(2));
+            metricValues[i].setPadding(0, dp(4), 0, dp(2));
             card.addView(metricValues[i]);
-            charts[i] = new Sparkline(activity, i, activity.getString(R.string.diag_sparkline_empty), theme.accent, theme.text2);
-            if (trends) card.addView(charts[i], new LinearLayout.LayoutParams(-1, dp(56)));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            lp.setMargins(dp(3), dp(2), dp(3), dp(2));
+            charts[i] = new Sparkline(activity, i, "", theme.accent, theme.text2);
+            if (trends) card.addView(charts[i], new LinearLayout.LayoutParams(-1, dp(64)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
+            lp.setMargins(dp(5), dp(4), dp(5), dp(4));
             metricRow.addView(card, lp);
         }
         content.addView(metricRow);
@@ -473,7 +483,7 @@ final class DiagnosticPanel {
     private void insetify(TextView v) {
         v.setPadding(dp(12), dp(8), dp(12), dp(8));
         v.setLineSpacing(dp(2), 1.04f);
-        v.setBackground(glassBg(v, 1, UiTokens.R_SM));
+        v.setBackground(glassBg(v, 4, UiTokens.R_SM));
     }
 
     /** 统一空状态卡片：居中浅底提示（暂无记录 / 尚未扫描 / 未启用），不再是一行裸文本。 */
@@ -481,7 +491,7 @@ final class DiagnosticPanel {
         TextView v = label(textRes, DesignTokens.SMALL_SP, theme.text2);
         v.setGravity(Gravity.CENTER);
         v.setPadding(dp(12), dp(16), dp(12), dp(16));
-        v.setBackground(glassBg(v, 1, UiTokens.R_SM));
+        v.setBackground(glassBg(v, 4, UiTokens.R_SM));
         return v;
     }
 
@@ -1523,11 +1533,16 @@ final class DiagnosticPanel {
             fill = theme.accentSoft; stroke = mode == BANNER_LOADING ? theme.accentStroke : theme.accentSoft;
             fg = theme.light ? theme.onPrimaryContainer : theme.text;
         }
-        statusBanner.setTextColor(fg);
-        if (theme.glass && mode != BANNER_SUCCESS && mode != BANNER_ERROR) {
-            statusBanner.setBackground(glassBg(statusBanner, 2, UiTokens.R_MD));
+        if (mode == BANNER_INFO) {
+            statusBanner.setTextColor(theme.text2);
+            statusBanner.setBackground(new android.graphics.drawable.ColorDrawable(0));
+            statusBanner.setPadding(dp(DesignTokens.XS), dp(4), dp(DesignTokens.XS), dp(4));
         } else {
-            statusBanner.setBackground(theme.glass ? boxBg(Colors.withAlpha(fill, 0xA6), stroke, UiTokens.R_MD, 1) : boxBg(fill, stroke, UiTokens.R_SM, 1));
+            statusBanner.setTextColor(fg);
+            statusBanner.setPadding(dp(DesignTokens.MD), dp(DesignTokens.SM), dp(DesignTokens.MD), dp(DesignTokens.SM));
+            if (theme.glass && (mode == BANNER_SUCCESS || mode == BANNER_ERROR)) statusBanner.setBackground(boxBg(Colors.withAlpha(fill, 0xB8), stroke, UiTokens.R_MD, 1));
+            else if (theme.glass) statusBanner.setBackground(glassBg(statusBanner, 2, UiTokens.R_MD));
+            else statusBanner.setBackground(boxBg(fill, stroke, UiTokens.R_SM, 1));
         }
     }
 
@@ -1606,8 +1621,11 @@ final class DiagnosticPanel {
                                     if (closed) return;
                                     boolean ok = o.optBoolean("ok", true);
                                     cb.onResult(o);
-                                    if (opToken == opSeq && bannerMode == BANNER_LOADING && opToken == opSeq) {
-                                        if (ok) {
+                                    if (opToken == opSeq && bannerMode == BANNER_LOADING) {
+                                        if ("panel_status".equals(cmd)) {
+                                            // 被动状态轮询保持极简安静：直接恢复为中性说明行，不闪绿色「已完成」横幅
+                                            setBannerStyled(activity.getString(pageBanner(page)), BANNER_INFO, 0L);
+                                        } else if (ok) {
                                             setBannerStyled(activity.getString(R.string.diag_op_done_fmt, label), BANNER_SUCCESS, 4000L);
                                         } else {
                                             String m = o.optString("message", "").trim();
@@ -1783,6 +1801,25 @@ final class DiagnosticPanel {
         }, delay, TimeUnit.MILLISECONDS);
     }
 
+    /** Apple 指标卡排版：大号数字 + 小号浅色单位（同基线 Spannable，不叠多行 View）。 */
+    private CharSequence metricValueSpan(String s) {
+        if (s == null) return "";
+        int sp = s.lastIndexOf(' ');
+        android.text.SpannableString ss = new android.text.SpannableString(s);
+        float density = activity.getResources().getDisplayMetrics().scaledDensity;
+        if (sp > 0 && sp < s.length() - 1 && s.length() - sp < 8) {
+            int numPx = Math.round(UiTokens.textSizeSp(activity, UiTokens.FS_METRIC) * density);
+            int unitPx = Math.round(UiTokens.textSizeSp(activity, UiTokens.FS_METRIC_UNIT) * density);
+            ss.setSpan(new android.text.style.AbsoluteSizeSpan(numPx, false), 0, sp, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ss.setSpan(new android.text.style.AbsoluteSizeSpan(unitPx, false), sp + 1, s.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ss.setSpan(new android.text.style.ForegroundColorSpan(theme.text2), sp, s.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        } else {
+            int naPx = Math.round(UiTokens.textSizeSp(activity, UiTokens.FS_METRIC) * density);
+            ss.setSpan(new android.text.style.AbsoluteSizeSpan(naPx, false), 0, s.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return ss;
+    }
+
     private void updateMetrics() {
         DiagnosticMetrics.Sample[] samples = history.snapshot();
         if (samples.length == 0 || page != OVERVIEW) return;
@@ -1790,9 +1827,10 @@ final class DiagnosticPanel {
         for (int i = 0; i < 4; i++) {
             if (metricValues[i] == null || charts[i] == null) continue;
             float value = last.value(i);
-            metricValues[i].setText(Float.isNaN(value) ? activity.getString(R.string.diag_unavailable) :
+            String rawM = Float.isNaN(value) ? activity.getString(R.string.diag_unavailable) :
                     activity.getString(i == DiagnosticMetrics.TEMPERATURE ? R.string.diag_sample_temp
-                            : (i == DiagnosticMetrics.NETWORK ? R.string.diag_ms_fmt : R.string.diag_sample_mib), value));
+                            : (i == DiagnosticMetrics.NETWORK ? R.string.diag_ms_fmt : R.string.diag_sample_mib), value);
+            metricValues[i].setText(metricValueSpan(rawM));
             charts[i].setSamples(samples);
         }
         int[] levels = { R.string.diag_thermal_normal, R.string.diag_thermal_light, R.string.diag_thermal_moderate,
@@ -1854,7 +1892,7 @@ final class DiagnosticPanel {
 
     /** 焦点态：R-SM 按钮 / R-MD 列表行 / R-FULL 筛选 Chip 共用的强调色焦点形状（圆角由调用方 Token 决定）。 */
     private Drawable focusDrawable(int radiusDp) {
-        return boxBg(theme.light ? 0xEBEBF4FF : 0xE6183A63, theme.accent, radiusDp, 2);
+        return boxBg(theme.light ? 0xE8EAF4FF : 0xEE16365E, theme.accent, radiusDp, 2);
     }
 
     /** 非聚焦态常规按钮背景（R-SM 小控件圆角，玻璃模式用液态玻璃 Drawable）。 */
@@ -1865,9 +1903,8 @@ final class DiagnosticPanel {
 
     /** 选中态 Chip：R-FULL 仅用于导航筛选 Chip / 状态胶囊。 */
     private Drawable selectedDrawable(View v) {
-        if (theme.glass) return new GlassDrawable(v, activity.paletteInstance(), theme, 3, dp(UiTokens.R_FULL));
-        GradientDrawable sel = round(theme.accentSoft, UiTokens.R_FULL);
-        sel.setStroke(dp(1), theme.accent);
+        GradientDrawable sel = round(theme.light ? 0xF7FFFFFF : 0xFF4B5362, UiTokens.R_FULL);
+        sel.setStroke(Math.max(1, dp(1)), theme.light ? 0x14000000 : 0x33FFFFFF);
         return sel;
     }
 
@@ -1975,31 +2012,37 @@ final class DiagnosticPanel {
                 float value = s.value(kind);
                 if (!Float.isNaN(value)) { min = Math.min(min, value); max = Math.max(max, value); }
             }
-            if (min == Float.POSITIVE_INFINITY) {
-                c.drawText(placeholder, dpLocal(8), getHeight() * 0.6f, placeholderPaint);
+            float w = getWidth(), h = getHeight();
+            int valid = 0, lastIdx = -1;
+            for (int i = 0; i < samples.length; i++) {
+                if (!Float.isNaN(samples[i].value(kind))) { valid++; lastIdx = i; }
+            }
+            if (valid < 2) {
+                // 样本不足时只画一条极浅的参考底线，不堆占位文字与零散圆点
+                paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(2f);
+                paint.setColor(Colors.withAlpha(accentColor, 38));
+                c.drawLine(w * 0.04f, h * 0.62f, w * 0.96f, h * 0.62f, paint);
                 return;
             }
-            float span = Math.max(1f, max - min), w = getWidth(), h = getHeight();
-            boolean connected = false;
+            float span = Math.max(1f, max - min);
             path.reset();
-            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(2f); paint.setColor(accentColor);
+            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(3.5f); paint.setColor(accentColor);
+            paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeJoin(Paint.Join.ROUND);
+            boolean connected = false;
+            float lx = 0f, ly = 0f;
             for (int i = 0; i < samples.length; i++) {
                 float value = samples[i].value(kind);
                 if (Float.isNaN(value)) { connected = false; continue; }
-                float x = 3 + (w - 6) * i / Math.max(1, samples.length - 1);
-                float y = h - 4 - (h - 8) * (value - min) / span;
+                float x = w * 0.04f + (w * 0.92f) * i / Math.max(1, samples.length - 1);
+                float y = h * 0.86f - (h * 0.70f) * (value - min) / span;
                 if (connected) path.lineTo(x, y); else path.moveTo(x, y);
                 connected = true;
+                if (i == lastIdx) { lx = x; ly = y; }
             }
             c.drawPath(path, paint);
             paint.setStyle(Paint.Style.FILL);
-            for (int i = 0; i < samples.length; i++) {
-                float value = samples[i].value(kind);
-                if (Float.isNaN(value)) continue;
-                float x = 3 + (w - 6) * i / Math.max(1, samples.length - 1);
-                float y = h - 4 - (h - 8) * (value - min) / span;
-                c.drawCircle(x, y, 2f, paint);
-            }
+            paint.setStrokeCap(Paint.Cap.BUTT);
+            c.drawCircle(lx, ly, 4.5f, paint);
         }
         private float dpLocal(float v) { return v * getResources().getDisplayMetrics().density; }
     }

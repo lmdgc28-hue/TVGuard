@@ -19,7 +19,7 @@ import android.view.View;
  * - 直接用主页已缓存的模糊壁纸 BitmapShader（按 View 在屏幕上的真实坐标对齐取样），
  *   不是简单画一块半透明白板；叠加浓度 tint、顶部光泽渐变与左上折射高光描边。
  * - 所有 Paint / Shader / Matrix 复用，绘制零对象分配。
- * mode: 0=主页同款玻璃卡片, 1=内嵌玻璃条/按钮, 2=状态横幅玻璃, 3=选中胶囊玻璃。
+ * mode: 0=主页同款玻璃卡片, 1=磨砂玻璃按钮（极浅描边）, 2=状态横幅玻璃, 3=强调胶囊玻璃, 4=内嵌浅层（无描边纯叠色）。
  */
 final class GlassDrawable extends Drawable {
     private final View owner;
@@ -74,10 +74,16 @@ final class GlassDrawable extends Drawable {
         Bitmap blurBmp = palette.glassBlurBitmap();
         float tintA = palette.cardTintAlpha();
 
-        // 柔和环境投影
+        // 柔和环境投影（Apple 式极浅浮起，避免底部灰边带）
         if (mode == 0) {
-            shadowPaint.setColor(theme.light ? 0x12000000 : 0x30000000);
-            canvas.drawRoundRect(rf.left + 2f, rf.top + 4f, rf.right - 2f, rf.bottom + 8f, radiusPx, radiusPx, shadowPaint);
+            shadowPaint.setColor(theme.light ? 0x0D000000 : 0x26000000);
+            canvas.drawRoundRect(rf.left + 3f, rf.top + 2f, rf.right - 3f, rf.bottom + 6f, radiusPx, radiusPx, shadowPaint);
+        }
+        if (mode == 4) {
+            // 内嵌浅层：直接叠在父玻璃卡上的极浅 tonal 层，不再重复采样模糊壁纸、不加描边与投影
+            tintPaint.setColor(theme.light ? 0x2BFFFFFF : 0x1AFFFFFF);
+            canvas.drawRoundRect(rf, radiusPx, radiusPx, tintPaint);
+            return;
         }
 
         // 1. 对齐屏幕坐标的模糊壁纸底（与主页 drawBackground 的 [-18, -18, 1298, 738] 逻辑映射一致）
@@ -111,7 +117,7 @@ final class GlassDrawable extends Drawable {
         if (mode == 0) {
             tintPaint.setColor(Colors.withAlpha(theme.light ? 0xFFFFFF : 0x1A1E2B, alphaByte(tintA)));
         } else if (mode == 1) {
-            tintPaint.setColor(theme.light ? 0x52FFFFFF : 0x59222B3B);
+            tintPaint.setColor(theme.light ? 0x66FFFFFF : 0x3DFFFFFF);
         } else if (mode == 2) {
             tintPaint.setColor(Colors.withAlpha(theme.accent, theme.light ? 28 : 48));
         } else {
@@ -134,8 +140,13 @@ final class GlassDrawable extends Drawable {
             rimPaint.setStrokeWidth(1.6f * density);
         } else if (mode == 2) {
             rimPaint.setShader(null);
-            rimPaint.setColor(Colors.withAlpha(theme.accent, 95));
-            rimPaint.setStrokeWidth(1.2f * density);
+            rimPaint.setColor(Colors.withAlpha(theme.accent, 70));
+            rimPaint.setStrokeWidth(1f * density);
+        } else if (mode == 1) {
+            // 按钮极浅高光细边（不用深灰/蓝色描边，消除满屏框线感）
+            rimPaint.setShader(null);
+            rimPaint.setColor(Colors.withAlpha(0xFFFFFFFF, theme.light ? 0x8C : 0x2A));
+            rimPaint.setStrokeWidth(1f * density);
         } else {
             rimUnit.setLocalMatrix(buildMatrix(r - l, bo - t, l, t));
             rimPaint.setShader(rimUnit);
