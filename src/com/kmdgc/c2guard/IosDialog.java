@@ -34,16 +34,14 @@ final class IosDialog {
         box.setPadding(dp(activity, UiTokens.SP5), dp(activity, 20), dp(activity, UiTokens.SP5), dp(activity, 18));
 
         if (title != null && !title.isEmpty()) {
-            TextView t = new TextView(activity);
+            TextView t = new FontWidgets.Label(activity, 3, UiTokens.FS_TITLE, sc.textPrimary, 2);
             t.setText(title);
-            UiTokens.applyText(activity, t, UiTokens.FS_TITLE, sc.textPrimary, 2);
             t.setPadding(dp(activity, 2), dp(activity, 2), dp(activity, 2), dp(activity, 6));
             box.addView(t);
         }
         if (msg != null && !msg.isEmpty()) {
-            TextView m = new TextView(activity);
+            TextView m = new FontWidgets.Label(activity, 3, UiTokens.FS_BODY, sc.textSecondary, 0);
             m.setText(msg);
-            UiTokens.applyText(activity, m, UiTokens.FS_BODY, sc.textSecondary, 0);
             m.setLineSpacing(dp(activity, 3), 1.16f);
             m.setPadding(dp(activity, 2), dp(activity, 2), dp(activity, 2), dp(activity, 12));
             box.addView(m);
@@ -96,9 +94,8 @@ final class IosDialog {
 
     private static Button actionButton(Activity activity, DiagTheme theme, UiTokens.Scheme sc, String text,
                                        boolean primary, boolean danger, View.OnClickListener click) {
-        Button b = new Button(activity);
+        Button b = new FontWidgets.Btn(activity, 3, UiTokens.FS_BODY, sc.textPrimary, 2);
         b.setText(text);
-        UiTokens.applyText(activity, b, UiTokens.FS_BODY, sc.textPrimary, 2);
         b.setAllCaps(false);
         b.setFocusable(true);
         b.setClickable(true);

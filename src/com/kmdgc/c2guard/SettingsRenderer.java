@@ -16,6 +16,7 @@ import android.graphics.RectF;
 final class SettingsRenderer {
     private float CL = 60f, CR = 1220f, CW = CR - CL; // per-style horizontal bounds set in draw()
     android.content.Context appCtx;
+    android.graphics.Bitmap frostedParent = null; // 上级页面的磨砂模糊快照（由 DashboardView 在跳转前更新）
 
     private final RectF rf = new RectF();
     private final Path clip = new Path();
@@ -37,8 +38,15 @@ final class SettingsRenderer {
         CR = pal.glass ? 1196f : 1220f;
         CW = CR - CL;
 
-        // Single full-screen backdrop per page (no double veil / double drawBackground)
-        if (s.page == SettingsState.PAGE_WALL) {
+        // 按菜单层级应用中英文自定义：设置分类/壁纸中心为二级，参数编辑/白名单/报告等为三级
+        k.fontLevel = (s.page == SettingsState.PAGE_SETTINGS || s.page == SettingsState.PAGE_WALL) ? 2 : 3;
+        // 二三级菜单统一铺上级页面的磨砂玻璃模糊快照，透过半透明玻璃分组卡可见柔焦色彩
+        if (s.page != SettingsState.PAGE_MAIN && frostedParent != null) {
+            k.p.setShader(null); k.p.setStyle(Paint.Style.FILL); k.p.setAlpha(255);
+            c.drawBitmap(frostedParent, null, fullRect(), bmpPaint);
+            k.p.setColor(pal.glass ? (pal.light ? 0x3EF8F2E9 : 0x48141821) : (pal.light ? 0xB8F2F2F7 : 0xB8141821));
+            c.drawRect(0f, 0f, 1280f, 720f, k.p);
+        } else if (s.page == SettingsState.PAGE_WALL) {
             if (pal.glass) pal.drawWallpaperVeil(c, 0f, 0f, pal.light ? 0x38FFFFFF : 0x52000000);
             else c.drawColor(pal.groupBg);
         } else if (pal.glass) {
@@ -61,6 +69,9 @@ final class SettingsRenderer {
             default: break;
         }
     }
+
+    private final android.graphics.RectF backdropRect = new android.graphics.RectF();
+    private android.graphics.RectF fullRect() { backdropRect.set(0f, 0f, 1280f, 720f); return backdropRect; }
 
     // ---------- Shared chrome ----------
 
@@ -162,12 +173,15 @@ final class SettingsRenderer {
             case 2: return pal.orange;
             case 3: return pal.teal;
             case 4: return pal.purple;
-            default: return pal.indigo;
+            case 5: return pal.indigo;
+            default: return pal.pink;
         }
     }
 
     private int paramColor(String key, int cat, Palette pal) {
         if (key == null) return 0xFF8E8E93;
+        if (key.startsWith("fs_")) return key.contains("color") ? pal.pink : (key.endsWith("size") ? pal.indigo : pal.teal);
+        if (key.equals("font_style_reset")) return pal.orange;
         if (key.equals("restart_guard")) return pal.accent;
         if (key.equals("custom_cards")) return pal.indigo;
         if (key.equals("upload_wallpaper")) return pal.teal;
@@ -189,6 +203,7 @@ final class SettingsRenderer {
 
     private int paramGlyph(Params.Spec p, int cat) {
         switch (p.key) {
+            case "font_style_reset": return Icons.REFRESH;
             case "glass_wallpaper": return Icons.PALETTE;
             case "custom_cards": return Icons.SLIDERS;
             case "upload_wallpaper": return Icons.PALETTE;
@@ -227,6 +242,7 @@ final class SettingsRenderer {
             case "diag_crashes": return Icons.DOC;
             case "diag_usage": return Icons.CLOCK;
             default:
+                if (p.key.startsWith("fs_")) return p.key.contains("color") ? Icons.PALETTE : Icons.SLIDERS;
                 if (p.type == Params.T_INFO) return Icons.DOC;
                 return Params.CAT_GLYPH[cat];
         }
@@ -235,11 +251,11 @@ final class SettingsRenderer {
     // ---------- Level 1 & Level 2 ----------
 
     private void drawRoot(CanvasKit k, Canvas c, SettingsState s, GuardState st, AppSettings prefs, Palette pal) {
-        drawBackChrome(k, c, pal, pal.glass ? null : "返回", pal.glass ? "6 大分类" : "第 1 级，共 6 类");
         int n = Params.CAT_NAMES.length;
+        drawBackChrome(k, c, pal, pal.glass ? null : "返回", pal.glass ? (n + " 大分类") : ("第 1 级，共 " + n + " 类"));
         if (pal.glass) {
-            drawHero(k, c, pal, 88f, 186f, pal.accent, Icons.GEAR, "设置", "选择下方分类进入参数设置，修改后自动保存生效");
-            float groupTop = 202f, cardH = 62f, step = cardH;
+            drawHero(k, c, pal, 88f, 182f, pal.accent, Icons.GEAR, "设置", "选择下方分类进入参数设置，修改后自动保存生效");
+            float groupTop = 196f, cardH = 56f, step = cardH;
             s.layoutGroupTop = groupTop; s.layoutRowH = cardH; s.layoutStep = step;
             drawGroupCard(k, c, pal, CL, groupTop, CR, groupTop + n * cardH, UiTokens.R_LG);
             float pillCy = (s.catSelY > 0f) ? s.catSelY : (groupTop + s.setCat * step + cardH / 2f);
@@ -249,7 +265,7 @@ final class SettingsRenderer {
             for (int i = 0; i < n; i++) {
                 float y = groupTop + i * step, cy = y + cardH / 2f;
                 if (i > 0) drawSeparator(k, c, pal, CL + 72f, y);
-                float iconSz = 36f, iconLeft = CL + 20f;
+                float iconSz = 34f, iconLeft = CL + 20f;
                 Icons.iconSquare(k, c, iconLeft + iconSz / 2f, cy, iconSz, catColor(pal, i), Params.CAT_GLYPH[i], true);
                 float textLeft = CL + 70f;
                 k.txtBoxL(c, Params.CAT_NAMES[i], textLeft, cy + 6f, 560f, UiTokens.FS_TITLE, pal.label, 1);
@@ -537,8 +553,21 @@ final class SettingsRenderer {
             if (i >= n) break;
             float y = groupTop + v * rowH, cy = y + rowH / 2f;
             boolean sel = i == s.choiceIdx;
-            float textLeft = CL + 38f;
-            k.txtBoxL(c, p.choiceLabels[i], textLeft, cy + 6.5f, CR - 170f - textLeft, UiTokens.FS_TITLE, pal.label, 1);
+            boolean isColorOpt = p.key.contains("color");
+            float textLeft = isColorOpt ? CL + 64f : CL + 38f;
+            if (isColorOpt) {
+                int sw = FontStyle.swatchColor(p.choices[i], pal.light);
+                if (sw == 0) {
+                    k.circle(c, CL + 46f, cy, 9f, pal.card);
+                    k.ring(c, CL + 46f, cy, 9f, 1.6f, pal.label2);
+                    k.circle(c, CL + 46f, cy, 4f, pal.accent);
+                } else {
+                    k.circle(c, CL + 46f, cy, 9.5f, sw);
+                    k.ring(c, CL + 46f, cy, 9.5f, 1f, Colors.withAlpha(0xFF000000, 40));
+                }
+            }
+            float optSize = p.key.endsWith("_size") ? (UiTokens.FS_TITLE + FontStyle.deltaForSizeValue(p.choices[i])) : UiTokens.FS_TITLE;
+            k.txtBoxL(c, p.choiceLabels[i], textLeft, cy + 6.5f, CR - 170f - textLeft, optSize, pal.label, 1);
             if (sel) k.checkmark(c, CR - 44f, cy, pal.label);
         }
 

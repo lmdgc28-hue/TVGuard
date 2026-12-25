@@ -50,6 +50,10 @@ final class OverlayScaffold {
     private boolean isPanel;
 
     private static final ArrayList<OverlayScaffold> ACTIVE = new ArrayList<>();
+    private static final android.os.Handler UI_HANDLER = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static final java.util.concurrent.ExecutorService BLUR_EXEC = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "overlay-scaffold-blur"); t.setDaemon(true); return t;
+    });
 
     private OverlayScaffold(Activity activity, GradientDrawable cardBg, int cardW, int cardH, boolean panel) {
         this.activity = activity;
@@ -184,30 +188,39 @@ final class OverlayScaffold {
         return scheme.light ? 0x2E1C1C1E : 0x57141821;
     }
 
-    /** Snapshot underlying Activity page + already-open lower modal cards, then apply velvet Gaussian-like blur once. */
+    /** Snapshot underlying Activity page on UI thread; run pixel blur on worker thread to keep open animation 60fps. */
     private void captureBackdrop(UiTokens.Scheme scheme, int sw, int sh) {
         try {
             backdropView.setVisibility(View.VISIBLE);
-            backdropCanvas.save();
-            backdropCanvas.scale(BackdropBlur.W / (float) Math.max(1, sw), BackdropBlur.H / (float) Math.max(1, sh));
+            android.graphics.Bitmap rawSnap = BackdropBlur.newBitmap();
+            android.graphics.Canvas rc = new android.graphics.Canvas(rawSnap);
+            rc.save();
+            rc.scale(BackdropBlur.W / (float) Math.max(1, sw), BackdropBlur.H / (float) Math.max(1, sh));
             View decor = activity.getWindow().getDecorView();
-            if (decor != null) decor.draw(backdropCanvas);
+            if (decor != null) decor.draw(rc);
             for (int i = 0; i < ACTIVE.size(); i++) {
                 OverlayScaffold s = ACTIVE.get(i);
                 if (s == this || !s.dialog.isShowing() || s.dismissed) continue;
                 View cv = s.card;
-                backdropCanvas.save();
-                backdropCanvas.translate(cv.getLeft() + cv.getTranslationX(), cv.getTop() + cv.getTranslationY());
-                backdropCanvas.scale(cv.getScaleX(), cv.getScaleY(), cv.getPivotX(), cv.getPivotY());
-                cv.draw(backdropCanvas);
-                backdropCanvas.restore();
+                rc.save();
+                rc.translate(cv.getLeft() + cv.getTranslationX(), cv.getTop() + cv.getTranslationY());
+                rc.scale(cv.getScaleX(), cv.getScaleY(), cv.getPivotX(), cv.getPivotY());
+                cv.draw(rc);
+                rc.restore();
             }
-            backdropCanvas.restore();
-            BackdropBlur.blurInto(backdropBitmap, backdropBitmap);
-            backdropView.setImageBitmap(backdropBitmap);
+            rc.restore();
             scrim.setBackgroundColor(frostedVeilColor(scheme));
+            final android.graphics.Bitmap rawRef = rawSnap;
+            BLUR_EXEC.execute(() -> {
+                synchronized (this) {
+                    if (!dismissed && !backdropBitmap.isRecycled()) {
+                        BackdropBlur.blurInto(rawRef, backdropBitmap);
+                    }
+                    if (!rawRef.isRecycled()) rawRef.recycle();
+                }
+                UI_HANDLER.post(() -> { if (!dismissed) backdropView.invalidate(); });
+            });
         } catch (Throwable t) {
-            // Snapshot failure: hide blur layer and fall back to standard dim scrim (never blocks dialog open)
             backdropView.setVisibility(View.GONE);
             scrim.setBackgroundColor(scheme.scrim);
         }
@@ -267,10 +280,12 @@ final class OverlayScaffold {
 
     private void cleanupResources() {
         ACTIVE.remove(this);
-        try {
-            backdropView.setImageDrawable(null);
-            if (!backdropBitmap.isRecycled()) backdropBitmap.recycle();
-        } catch (Throwable ignored) {}
+        synchronized (this) {
+            try {
+                backdropView.setImageDrawable(null);
+                if (!backdropBitmap.isRecycled()) backdropBitmap.recycle();
+            } catch (Throwable ignored) {}
+        }
     }
 
     private void runAfter() {

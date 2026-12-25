@@ -902,6 +902,18 @@ final class SettingsState {
                         h.openConfirm(4, "退出只读并恢复监控？", "退出只读模式并解除暂停；自动清理总开关保持关闭，由你决定是否重新开启", "exit_read_only", 0);
                         break;
                     case "settings_search": h.openSettingsSearch(); break;
+                    case "font_style_reset":
+                        android.content.SharedPreferences.Editor ed = h.prefs().sp.edit();
+                        for (int lv = 1; lv <= 3; lv++) {
+                            String pk = "fs_l" + lv + "_";
+                            ed.putString(pk + "cjk_size", "p0").putString(pk + "lat_size", "p0")
+                              .putString(pk + "cjk_color", "def").putString(pk + "lat_color", "def")
+                              .putString(pk + "lat_font", "tv_sans");
+                        }
+                        ed.apply();
+                        h.snack("字体颜色已恢复默认");
+                        h.changedLocal();
+                        break;
                     case "glass_wallpaper":
                         openWallpaperGallery(h);
                         break;
@@ -1017,6 +1029,7 @@ final class SettingsState {
         else if ("anim_speed".equals(key)) prefs.setString("anim_speed", val);
         else if ("anim_level".equals(key)) prefs.setString("anim_level", val);
         else if ("frame_pref".equals(key)) prefs.setString("frame_pref", val);
+        else if (key.startsWith("fs_")) prefs.setString(key, val);
         else if ("trend_window".equals(key)) {
             try { prefs.setInt("trend_minutes", Integer.parseInt(val)); } catch (Exception ignored) {}
         }

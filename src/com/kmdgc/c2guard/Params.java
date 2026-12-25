@@ -50,16 +50,17 @@ final class Params {
         return new Spec(k, null, title, sub, "", rightText, T_INFO, 0, 0, 0, 1, 1, 1, false, null, null, null);
     }
 
-    static final String[] CAT_NAMES = {"内存阈值", "回收策略", "性能分档", "蓝牙音箱", "外观主题", "安全与诊断"};
+    static final String[] CAT_NAMES = {"内存阈值", "回收策略", "性能分档", "蓝牙音箱", "外观主题", "安全与诊断", "字体颜色"};
     static final String[] CAT_DESC = {
             "按机型内存与交换压力触发的门槛线（切换性能档位会自动填入推荐值）",
             "Shizuku 真实回收、体验免打扰模式与冷却护栏",
             "按内存大小与芯片算力自动分低 / 中 / 强档，联动巡检与动画开销",
             "可选功能：让已配对蓝牙音箱在播放时自动回连（默认关闭）",
             "iOS 18 / iOS 27 视觉风格、玻璃调节与主页卡片",
-            "保护白名单、权限自检与运行诊断报告"
+            "保护白名单、权限自检与运行诊断报告",
+            "按主页、二级菜单、三级菜单分别调整中文与英文的字号和颜色"
     };
-    static final int[] CAT_GLYPH = {Icons.GAUGE, Icons.SHIELD, Icons.SPEED, Icons.BT, Icons.PALETTE, Icons.LOCK};
+    static final int[] CAT_GLYPH = {Icons.GAUGE, Icons.SHIELD, Icons.SPEED, Icons.BT, Icons.PALETTE, Icons.LOCK, Icons.SLIDERS};
 
     static final Spec[][] ITEMS = buildItems();
 
@@ -186,10 +187,43 @@ final class Params {
             act("report", "生成并查看运行报告", "包含硬件分档、权限自检、实时指标、内存排行与引擎日志"),
             info("info_perm", "权限状态", "未授权时使用只读基础监测，或授权 Shizuku", "已授权"),
             act("restart_guard", "重载后台巡检服务", "重置并重启应用内轻量巡检循环，不重启电视")
-        }
+        },
+        fontItems()
         };
         // 高级 FeatureFlag 开关统一由诊断面板内的分组开关页管理，设置列表不再平铺重复 16 项
         return raw;
+    }
+
+    /** 生成「字体颜色」分类参数：主页(1)/二级菜单(2)/三级菜单(3)，各含中文大小、英文大小、中文颜色、英文颜色、英文字体 */
+    private static Spec[] fontItems() {
+        String[] scopeNames = {"主页", "二级菜单", "三级菜单"};
+        String[] scopeSubs = {
+            "作用于主页卡片、数值与主页快捷弹窗",
+            "作用于设置分类列表与壁纸中心",
+            "作用于参数编辑详情页、报告/白名单页与诊断面板弹窗"
+        };
+        java.util.List<Spec> list = new java.util.ArrayList<>();
+        for (int l = 1; l <= 3; l++) {
+            String p = "fs_l" + l + "_";
+            String nm = scopeNames[l - 1];
+            list.add(choice(p + "cjk_size", null, nm + "中文字号", scopeSubs[l - 1],
+                    "调整中文汉字与中文标点字号，不影响英文与数字。",
+                    true, FontStyle.SIZE_VALUES, FontStyle.SIZE_LABELS, null));
+            list.add(choice(p + "lat_size", null, nm + "英文大小", scopeSubs[l - 1],
+                    "调整英文、字母与数字字号，不影响中文。",
+                    true, FontStyle.SIZE_VALUES, FontStyle.SIZE_LABELS, null));
+            list.add(choice(p + "cjk_color", null, nm + "中文颜色", scopeSubs[l - 1],
+                    "10 种配色可选，浅色与深色模式自动适配对比度。",
+                    true, FontStyle.COLOR_VALUES, FontStyle.COLOR_LABELS, null));
+            list.add(choice(p + "lat_color", null, nm + "英文颜色", scopeSubs[l - 1],
+                    "调整英文与数字颜色，10 种配色可选。",
+                    true, FontStyle.COLOR_VALUES, FontStyle.COLOR_LABELS, null));
+            list.add(choice(p + "lat_font", null, nm + "英文字体", scopeSubs[l - 1],
+                    "选择英文与数字的字体家族风格。",
+                    true, FontStyle.LATIN_FONT_VALUES, FontStyle.LATIN_FONT_LABELS, null));
+        }
+        list.add(act("font_style_reset", "恢复默认字体颜色", "将主页、二级、三级菜单的中英文字号与颜色恢复默认"));
+        return list.toArray(new Spec[0]);
     }
 
     static void localizeDiagnostics(android.content.Context context) {
@@ -242,6 +276,7 @@ final class Params {
             if ("glass_wallpaper".equals(p.key)) return prefs.glassWallpaper;
             if ("anim_speed".equals(p.key)) return prefs.animSpeed;
             if ("anim_level".equals(p.key)) return prefs.animLevel;
+            if (p.key.startsWith("fs_")) return prefs.sp.getString(p.key, p.choices[0]);
             if ("frame_pref".equals(p.key)) return prefs.framePref;
             if ("trend_window".equals(p.key)) return String.valueOf(prefs.trendMinutes);
         }

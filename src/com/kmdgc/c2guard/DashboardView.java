@@ -89,13 +89,23 @@ final class DashboardView extends View {
     private static final int SNAP_W = 640, SNAP_H = 360;
     private final android.graphics.Rect snapSrc = new android.graphics.Rect(0, 0, SNAP_W, SNAP_H);
 
-    // Frosted-glass backdrop for Canvas modal overlays (confirm dialog & appearance quick settings panel)
-    private android.graphics.Bitmap overlayBlurRaw = null, overlayBlurBmp = null;
-    private android.graphics.Canvas overlayBlurCanvas = null;
+    // Async double-buffered frosted backdrops (blur math runs off UI thread; zero bitmap recycling races)
+    private static final java.util.concurrent.ExecutorService BLUR_WORKER = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "tvguard-backdrop-blur"); t.setDaemon(true); return t;
+    });
+    private static final android.os.Handler MAIN_HANDLER = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final android.graphics.Bitmap[] obRaw = new android.graphics.Bitmap[2], obOut = new android.graphics.Bitmap[2];
+    private final android.graphics.Canvas[] obCanvas = new android.graphics.Canvas[2];
+    private boolean obBusy = false, obToggle = false, overlayBlurValid = false, prevOverlayOpen = false;
+    private android.graphics.Bitmap overlayBlurBmp = null;
+
+    private final android.graphics.Bitmap[] sbRaw = new android.graphics.Bitmap[2], sbOut = new android.graphics.Bitmap[2];
+    private final android.graphics.Canvas[] sbCanvas = new android.graphics.Canvas[2];
+    private boolean sbBusy = false, sbToggle = false;
+
     private final android.graphics.Paint overlayBlurPaint = new android.graphics.Paint(
             android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
     private final android.graphics.RectF fullCanvasRect = new android.graphics.RectF(0f, 0f, UiConfig.W, UiConfig.H);
-    private boolean overlayBlurValid = false, prevOverlayOpen = false;
 
     DashboardView(Context context, Palette palette, AppSettings prefs) {
         super(context);
@@ -365,8 +375,12 @@ final class DashboardView extends View {
         if (Wallpapers.onThumbBatch == thumbBatchWake) Wallpapers.onThumbBatch = null;
         if (navSnap != null) { navSnap.recycle(); navSnap = null; }
         if (navScratch != null) { navScratch.recycle(); navScratch = null; }
-        if (overlayBlurRaw != null) { overlayBlurRaw.recycle(); overlayBlurRaw = null; }
-        if (overlayBlurBmp != null) { overlayBlurBmp.recycle(); overlayBlurBmp = null; }
+        for (int i = 0; i < 2; i++) {
+            if (obRaw[i] != null) { obRaw[i].recycle(); obRaw[i] = null; }
+            if (obOut[i] != null) { obOut[i].recycle(); obOut[i] = null; }
+            if (sbRaw[i] != null) { sbRaw[i].recycle(); sbRaw[i] = null; }
+            if (sbOut[i] != null) { sbOut[i].recycle(); sbOut[i] = null; }
+        }
         pal.release();
     }
 
@@ -575,6 +589,7 @@ final class DashboardView extends View {
     }
 
     private void drawPageContent(Canvas c) {
+        kit.fontLevel = 1;
         if (settings.page == SettingsState.PAGE_MAIN) {
             boolean segFocNow = segFocused && confirmKind < 0 && !stylePanelOpen;
             renderer.draw(kit, c, model, detailAnim,
@@ -586,6 +601,7 @@ final class DashboardView extends View {
     }
 
     private void prepareNavSnapshot() {
+        captureParentBlur();
         if (basicLevel()) { navSnapValid = false; return; }
         if (navSnap == null) {
             navSnap = android.graphics.Bitmap.createBitmap(SNAP_W, SNAP_H, android.graphics.Bitmap.Config.ARGB_8888);
@@ -682,6 +698,7 @@ final class DashboardView extends View {
             raw.drawBitmap(overlayBlurBmp, null, fullCanvasRect, overlayBlurPaint);
         }
 
+        kit.fontLevel = 1;
         if (modalAnim > 0.004f) {
             if (confirmKind >= 0) {
                 drawModalKind = confirmKind; drawModalTitle = confirmTitle; drawModalDesc = confirmDesc; drawModalOk = confirmOkLabel;
@@ -701,18 +718,55 @@ final class DashboardView extends View {
 
     /** Capture current page (home or settings) into a small offscreen buffer and velvet-blur it once per overlay open. */
     private void captureOverlayBlur() {
-        if (overlayBlurRaw == null) {
-            overlayBlurRaw = android.graphics.Bitmap.createBitmap(BackdropBlur.W, BackdropBlur.H, android.graphics.Bitmap.Config.ARGB_8888);
-            overlayBlurBmp = android.graphics.Bitmap.createBitmap(BackdropBlur.W, BackdropBlur.H, android.graphics.Bitmap.Config.ARGB_8888);
-            overlayBlurCanvas = new android.graphics.Canvas(overlayBlurRaw);
+        if (obBusy) return;
+        final int slot = obToggle ? 1 : 0; obToggle = !obToggle;
+        if (obRaw[slot] == null) {
+            obRaw[slot] = BackdropBlur.newBitmap();
+            obOut[slot] = BackdropBlur.newBitmap();
+            obCanvas[slot] = new android.graphics.Canvas(obRaw[slot]);
         }
-        overlayBlurCanvas.save();
-        overlayBlurCanvas.scale(BackdropBlur.W / UiConfig.W, BackdropBlur.H / UiConfig.H);
-        drawPageContent(overlayBlurCanvas);
-        overlayBlurCanvas.restore();
+        obCanvas[slot].save();
+        obCanvas[slot].scale(BackdropBlur.W / UiConfig.W, BackdropBlur.H / UiConfig.H);
+        drawPageContent(obCanvas[slot]);
+        obCanvas[slot].restore();
         kit.resetPaints();
-        BackdropBlur.blurInto(overlayBlurRaw, overlayBlurBmp);
-        overlayBlurValid = true;
+        obBusy = true;
+        final android.graphics.Bitmap rawB = obRaw[slot], outB = obOut[slot];
+        BLUR_WORKER.execute(() -> {
+            BackdropBlur.blurInto(rawB, outB);
+            MAIN_HANDLER.post(() -> {
+                obBusy = false;
+                overlayBlurBmp = outB;
+                overlayBlurValid = true;
+                forceFrame = true; wake();
+            });
+        });
+    }
+
+    /** Capture outgoing page before navigation into blurred backdrop for 2nd/3rd-level settings pages (works in reduced-motion too). */
+    private void captureParentBlur() {
+        if (sbBusy) return;
+        final int slot = sbToggle ? 1 : 0; sbToggle = !sbToggle;
+        if (sbRaw[slot] == null) {
+            sbRaw[slot] = BackdropBlur.newBitmap();
+            sbOut[slot] = BackdropBlur.newBitmap();
+            sbCanvas[slot] = new android.graphics.Canvas(sbRaw[slot]);
+        }
+        sbCanvas[slot].save();
+        sbCanvas[slot].scale(BackdropBlur.W / UiConfig.W, BackdropBlur.H / UiConfig.H);
+        drawPageContent(sbCanvas[slot]);
+        sbCanvas[slot].restore();
+        kit.resetPaints();
+        sbBusy = true;
+        final android.graphics.Bitmap rawB = sbRaw[slot], outB = sbOut[slot];
+        BLUR_WORKER.execute(() -> {
+            BackdropBlur.blurInto(rawB, outB);
+            MAIN_HANDLER.post(() -> {
+                sbBusy = false;
+                settingsRenderer.frostedParent = outB;
+                forceFrame = true; wake();
+            });
+        });
     }
 
     private void clickSound() {
@@ -968,21 +1022,8 @@ final class DashboardView extends View {
     private boolean willChangeNavKey(int keyCode) {
         int pg = settings.page;
         if (pg == SettingsState.PAGE_SETTINGS) {
-            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_MENU) return true;
-            if (settings.setZone == 0) return keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || isOkKey(keyCode);
-            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return true;
-            if (isOkKey(keyCode)) {
-                Params.Spec[] items = settings.curItems();
-                if (settings.itemIdx >= 0 && settings.itemIdx < items.length) {
-                    Params.Spec p = items[settings.itemIdx];
-                    if (p.type == Params.T_BOOL || p.type == Params.T_INFO) return false;
-                    if (p.type == Params.T_ACTION && ("bt_connect".equals(p.key) || "bt_pick".equals(p.key) || "refresh".equals(p.key)
-                            || "shz_auth".equals(p.key) || "shz_selftest".equals(p.key)
-                            || "report".equals(p.key) || "restart_guard".equals(p.key))) return false;
-                    return true;
-                }
-            }
-            return false;
+            return keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                    || isOkKey(keyCode) || keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_MENU;
         }
         // Sub-pages: BACK always pops; report/menu handled in-page; other actions mostly stay on same page
         return keyCode == KeyEvent.KEYCODE_BACK;

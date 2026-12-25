@@ -291,9 +291,8 @@ final class DiagnosticPanel {
     }
 
     private Button navChip(String text, boolean selected, View.OnClickListener listener) {
-        Button b = new Button(activity);
+        Button b = new FontWidgets.Btn(activity, 3, UiTokens.FS_BODY, theme.text, selected ? 2 : 1);
         b.setText(text);
-        UiTokens.applyText(activity, b, UiTokens.FS_BODY, theme.text, selected ? 2 : 1);
         b.setAllCaps(false);
         b.setFocusable(true);
         b.setClickable(true);
@@ -439,9 +438,8 @@ final class DiagnosticPanel {
         card.setPadding(dp(UiTokens.SP4), dp(UiTokens.SP3), dp(UiTokens.SP4), dp(UiTokens.SP3));
         card.setBackground(boxBg(theme.card, theme.cardStroke, UiTokens.R_LG, 1));
         LinearLayout head = row();
-        TextView title = new TextView(activity);
+        TextView title = new FontWidgets.Label(activity, 3, UiTokens.FS_TITLE, theme.text, 2);
         title.setText(titleRes);
-        UiTokens.applyText(activity, title, UiTokens.FS_TITLE, theme.text, 2);
         title.setPadding(0, dp(2), dp(DesignTokens.XS), dp(UiTokens.SP2));
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(head);
@@ -1788,11 +1786,11 @@ final class DiagnosticPanel {
     private LinearLayout row() { LinearLayout l = new LinearLayout(activity); l.setGravity(Gravity.CENTER_VERTICAL); return l; }
     private TextView label(int text, int size, int color) { return label(activity.getString(text), size, color); }
     private TextView label(String text, int size, int color) {
-        TextView v = new TextView(activity); v.setText(text);
         float canvasSize = size >= 26 ? UiTokens.FS_HEADLINE : (size >= 21 ? UiTokens.FS_TITLE
                 : (size >= 17 ? UiTokens.FS_BODY : UiTokens.FS_CAPTION));
         int weight = canvasSize >= UiTokens.FS_HEADLINE ? 2 : 0;
-        UiTokens.applyText(activity, v, canvasSize, color, weight);
+        FontWidgets.Label v = new FontWidgets.Label(activity, 3, canvasSize, color, weight);
+        v.setText(text);
         v.setPadding(dp(DesignTokens.XS), dp(DesignTokens.SM), dp(DesignTokens.XS), dp(DesignTokens.SM)); return v;
     }
     private GradientDrawable round(int color, int radius) {
@@ -1845,10 +1843,9 @@ final class DiagnosticPanel {
     private Button button(int text, View.OnClickListener listener) { return buttonText(activity.getString(text), listener); }
 
     private Button buttonText(String text, View.OnClickListener listener) {
-        Button b = new Button(activity);
-        b.setText(text);
-        UiTokens.applyText(activity, b, UiTokens.FS_BODY, theme.text, 1);
+        Button b = new FontWidgets.Btn(activity, 3, UiTokens.FS_BODY, theme.text, 1);
         b.setTextColor(stateTextColors());
+        b.setText(text);
         b.setAllCaps(false); b.setMinHeight(UiTokens.canvasDp(activity, 28f)); b.setFocusable(true); b.setClickable(true);
         if (android.os.Build.VERSION.SDK_INT >= 26) b.setDefaultFocusHighlightEnabled(false);
         b.setPadding(dp(DesignTokens.MD), dp(DesignTokens.SM), dp(DesignTokens.MD), dp(DesignTokens.SM));

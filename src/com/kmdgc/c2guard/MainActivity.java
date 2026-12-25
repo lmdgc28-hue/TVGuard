@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
 
         UiTokens.initTypefaces(this);
+        FontStyle.init(this);
         prefs = new AppSettings(this);
         Params.localizeDiagnostics(this);
         palette = new Palette();

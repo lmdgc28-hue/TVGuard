@@ -18,6 +18,7 @@ final class CanvasKit {
     final RectF rf = new RectF();
     final RectF arcRf = new RectF();
     final Path path = new Path();
+    int fontLevel = 1; // 1=主页, 2=二级菜单, 3=三级菜单（供 FontStyle 按层级应用中英文自定义）
 
     CanvasKit(Palette pal) {
         this.pal = pal;
@@ -102,8 +103,62 @@ final class CanvasKit {
         strokeRound(c, l - 4f, t - 4f, r + 4f, b + 4f, rad + 4f, Colors.withAlpha(pal.accent, (int) (240 * a)), UiTokens.FOCUS_RING_SW);
     }
 
+    private boolean customFont() {
+        return pal.appContext != null && FontStyle.hasOverride(pal.appContext, fontLevel);
+    }
+
+    private void runPaint(boolean cjk, float size, int color, int weight) {
+        tp.setShader(null); tp.setAlpha(255); tp.setStyle(Paint.Style.FILL);
+        float d = FontStyle.sizeDelta(pal.appContext, fontLevel, cjk);
+        tp.setTextSize(Math.max(10f, size + d));
+        tp.setColor(cjk ? FontStyle.colorValue(pal.appContext, fontLevel, true, color, pal.light)
+                        : FontStyle.colorValue(pal.appContext, fontLevel, false, color, pal.light));
+        tp.setTypeface(cjk ? UiTokens.typeface(weight) : FontStyle.latinTypeface(pal.appContext, fontLevel, weight));
+        tp.setLetterSpacing(0f);
+    }
+
+    private float measureRich(String s, int start, int end, float size, int weight, boolean digits) {
+        if (s == null || start >= end) return 0f;
+        float total = 0f;
+        int i = start;
+        while (i < end) {
+            boolean cjk = FontStyle.isCjkChar(s.charAt(i));
+            int j = i + 1;
+            while (j < end && FontStyle.isCjkChar(s.charAt(j)) == cjk) j++;
+            runPaint(cjk, size, 0xFF000000, weight);
+            tp.setFontFeatureSettings(!cjk && digits ? "tnum" : null);
+            total += tp.measureText(s, i, j);
+            i = j;
+        }
+        return total;
+    }
+
+    private void drawRich(Canvas c, String s, float x, float y, float size, int color, int weight, Paint.Align align, boolean digits) {
+        if (s == null || s.length() == 0) return;
+        int n = s.length();
+        float sx = x;
+        if (align != Paint.Align.LEFT) {
+            float total = measureRich(s, 0, n, size, weight, digits);
+            sx = align == Paint.Align.RIGHT ? x - total : x - total * 0.5f;
+        }
+        int i = 0;
+        while (i < n) {
+            boolean cjk = FontStyle.isCjkChar(s.charAt(i));
+            int j = i + 1;
+            while (j < n && FontStyle.isCjkChar(s.charAt(j)) == cjk) j++;
+            runPaint(cjk, size, color, weight);
+            tp.setFontFeatureSettings(!cjk && digits ? "tnum" : null);
+            tp.setTextAlign(Paint.Align.LEFT);
+            c.drawText(s, i, j, sx, y, tp);
+            sx += tp.measureText(s, i, j);
+            i = j;
+        }
+        tp.setFontFeatureSettings(null);
+    }
+
     float measure(String s, float size, int weight) {
         if (s == null || s.length() == 0) return 0f;
+        if (customFont()) return measureRich(s, 0, s.length(), size, weight, false);
         textPaint(size, pal.label, weight, false);
         tp.setTextAlign(Paint.Align.LEFT);
         return tp.measureText(s);
@@ -111,6 +166,7 @@ final class CanvasKit {
 
     float measureNum(String s, float size, int weight) {
         if (s == null || s.length() == 0) return 0f;
+        if (customFont()) return measureRich(s, 0, s.length(), size, weight, true);
         textPaint(size, pal.label, weight, true);
         tp.setTextAlign(Paint.Align.LEFT);
         return tp.measureText(s);
@@ -121,14 +177,17 @@ final class CanvasKit {
         if (s == null || s.length() == 0 || maxW <= 4f) return "";
         textPaint(size, pal.label, weight, false);
         tp.setTextAlign(Paint.Align.LEFT);
-        if (tp.measureText(s) <= maxW) return s;
-        float ellW = tp.measureText("…");
+        boolean cf = customFont();
+        float wFull = cf ? measureRich(s, 0, s.length(), size, weight, false) : tp.measureText(s);
+        if (wFull <= maxW) return s;
+        float ellW = cf ? measureRich("…", 0, 1, size, weight, false) : tp.measureText("…");
         float budget = maxW - ellW;
         if (budget <= 0f) return "…";
         int lo = 0, hi = s.length(), best = 0;
         while (lo <= hi) {
             int mid = (lo + hi) >>> 1;
-            if (tp.measureText(s, 0, mid) <= budget) { best = mid; lo = mid + 1; }
+            float mw = cf ? measureRich(s, 0, mid, size, weight, false) : tp.measureText(s, 0, mid);
+            if (mw <= budget) { best = mid; lo = mid + 1; }
             else hi = mid - 1;
         }
         return best <= 0 ? "…" : s.substring(0, best) + "…";
@@ -136,6 +195,7 @@ final class CanvasKit {
 
     void txt(Canvas c, String s, float x, float y, float size, int color, int weight) {
         if (s == null || s.length() == 0) return;
+        if (customFont()) { drawRich(c, s, x, y, size, color, weight, Paint.Align.LEFT, false); return; }
         textPaint(size, color, weight, false);
         tp.setTextAlign(Paint.Align.LEFT);
         c.drawText(s, x, y, tp);
@@ -143,6 +203,7 @@ final class CanvasKit {
 
     void txtR(Canvas c, String s, float x, float y, float size, int color, int weight) {
         if (s == null || s.length() == 0) return;
+        if (customFont()) { drawRich(c, s, x, y, size, color, weight, Paint.Align.RIGHT, false); return; }
         textPaint(size, color, weight, false);
         tp.setTextAlign(Paint.Align.RIGHT);
         c.drawText(s, x, y, tp);
@@ -151,6 +212,7 @@ final class CanvasKit {
 
     void txtC(Canvas c, String s, float x, float y, float size, int color, int weight) {
         if (s == null || s.length() == 0) return;
+        if (customFont()) { drawRich(c, s, x, y, size, color, weight, Paint.Align.CENTER, false); return; }
         textPaint(size, color, weight, false);
         tp.setTextAlign(Paint.Align.CENTER);
         c.drawText(s, x, y, tp);
@@ -159,6 +221,7 @@ final class CanvasKit {
 
     void txtNum(Canvas c, String s, float x, float y, float size, int color, int weight) {
         if (s == null || s.length() == 0) return;
+        if (customFont()) { drawRich(c, s, x, y, size, color, weight, Paint.Align.LEFT, true); return; }
         textPaint(size, color, weight, true);
         tp.setTextAlign(Paint.Align.LEFT);
         c.drawText(s, x, y, tp);
@@ -205,7 +268,8 @@ final class CanvasKit {
 
     String[] wrapLines(String text, float maxW, float size, int weight, int maxLines) {
         if (text == null || text.length() == 0 || maxLines <= 0) return new String[0];
-        String ck = ((int) maxW) + "_" + ((int) size) + "_" + weight + "_" + maxLines + "_" + text;
+        boolean cf = customFont();
+        String ck = ((int) maxW) + "_" + ((int) size) + "_" + weight + "_" + maxLines + (cf ? "_l" + fontLevel + "v" + FontStyle.version() : "") + "_" + text;
         synchronized (wrapCache) {
             String[] hit = wrapCache.get(ck);
             if (hit != null) return hit;
@@ -221,7 +285,8 @@ final class CanvasKit {
                 int lo = 1, hi = rem, n = 1;
                 while (lo <= hi) {
                     int mid = (lo + hi) >>> 1;
-                    if (tp.measureText(para, pos, pos + mid) <= maxW) { n = mid; lo = mid + 1; }
+                    float mw = cf ? measureRich(para, pos, pos + mid, size, weight, false) : tp.measureText(para, pos, pos + mid);
+                    if (mw <= maxW) { n = mid; lo = mid + 1; }
                     else hi = mid - 1;
                 }
                 if (pos + n < para.length() && out.size() + 1 >= maxLines) {
