@@ -147,7 +147,7 @@ final class DiagnosticExporter {
     }
 
     private static String prefsJson(Context app) {
-        android.content.SharedPreferences old = DiagnosticPanel.preferences(app);
+        android.content.SharedPreferences old = DiagCenter.preferences(app);
         android.content.SharedPreferences flags = app.getSharedPreferences(FeatureFlags.PREFS_NAME, Context.MODE_PRIVATE);
         JsonLite j = JsonLite.object().put("schemaVersion", 1)
                 .put("showTrends", old.getBoolean("trends", true))

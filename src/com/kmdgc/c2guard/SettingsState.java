@@ -14,7 +14,7 @@ import java.util.Set;
  */
 final class SettingsState {
     static final int PAGE_MAIN = 0, PAGE_SETTINGS = 1, PAGE_EDIT = 2, PAGE_WL = 3, PAGE_REPORT = 4,
-            PAGE_WALL = 5, PAGE_CARDS = 6, PAGE_UPLOAD = 7;
+            PAGE_WALL = 5, PAGE_CARDS = 6, PAGE_UPLOAD = 7, PAGE_DIAG = 8;
     static final int VISIBLE_ITEMS = 5;
     static final int VISIBLE_WL = 6;
     static final int VISIBLE_CHOICES = 5;
@@ -37,6 +37,7 @@ final class SettingsState {
         void openSettingsSearch();
         void requestReport();
         void openUpdateChecker();
+        void wakeFrame();
         float animSpeedMul(); // 1000 = 基础档瞬时吸附；否则为速度倍率（慢0.6 / 中1.0 / 快1.8）
         android.content.Context context();
     }
@@ -95,7 +96,10 @@ final class SettingsState {
     float itemSelY = -1f, catSelY = -1f, wpFocusCx = -1f, wpFocusCy = -1f, wpTabX = -1f;
     float choiceSelY = -1f, wlSelY = -1f, editValAnim = -999f, itemScrollAnim = -1f, cardFocusX = -1f, upBtnAnim = -1f;
     float layoutGroupTop = 222f, layoutRowH = 64f, layoutStep = 64f;
-    final float[] toggleAnims = new float[16];
+    final float[] toggleAnims = new float[40];
+    final DiagCenter diag = new DiagCenter();
+    private int lastDiagAnimRoute = -1;
+    private DiagCenter.Wake diagWakeRunnable;
     private long lastAnimMs = 0L, lastRepeatAt = 0L;
     private int lastAnimKey = -1, lastChoiceScroll = -1, lastWlScroll = -1, lastWpGroup = -1, lastWpZone = -1;
     private boolean toggleInit = false;
@@ -157,6 +161,34 @@ final class SettingsState {
 
     Params.Spec[] curItems() { return Params.ITEMS[setCat]; }
 
+    void openDiagnosticPage(int diagPage, Host h) {
+        android.content.Context ctx = h.context();
+        if (ctx instanceof MainActivity) {
+            if (diagWakeRunnable == null) diagWakeRunnable = h::wakeFrame;
+            diag.attach((MainActivity) ctx, diagWakeRunnable);
+        }
+        diag.bindState(this);
+        if (page != PAGE_DIAG) diagReturnPage = page;
+        setZone = 1;
+        diag.openFromPage(diagPage, this);
+        lastDiagAnimRoute = -1;
+        page = PAGE_DIAG;
+        h.clickSound();
+    }
+
+    int diagReturnPage = PAGE_MAIN;
+    int diagNavRank() { return diag.routeKey(); }
+
+    void adjustDiagScroll() {
+        int n = diag.rows.size();
+        if (n <= 0) { itemIdx = 0; itemScroll = 0; return; }
+        if (itemIdx < 0) itemIdx = 0;
+        if (itemIdx >= n) itemIdx = n - 1;
+        if (itemIdx < itemScroll) itemScroll = itemIdx;
+        if (itemIdx >= itemScroll + VISIBLE_ITEMS) itemScroll = itemIdx - VISIBLE_ITEMS + 1;
+        diag.rightLabel = "第 " + (itemIdx + 1) + " / " + n + " 项";
+    }
+
     private int findItemIdx(String key) {
         Params.Spec[] items = curItems();
         for (int i = 0; i < items.length; i++) if (key.equals(items[i].key)) return i;
@@ -193,7 +225,32 @@ final class SettingsState {
 
         // 1. Settings L1/L2 selection highlight + smooth list scroll + switch toggle
         int animKey = page * 1000 + setCat * 100 + setZone;
-        if (page == PAGE_SETTINGS && setZone == 1) {
+        if (page == PAGE_DIAG) {
+            diag.tickStatus();
+            int dKey = diag.routeKey();
+            boolean routeJustChanged = lastDiagAnimRoute != dKey;
+            float sa = itemScrollAnim;
+            if (sa < 0f || instant || lastDiagAnimRoute != dKey) itemScrollAnim = itemScroll;
+            else {
+                itemScrollAnim = approachPx(itemScrollAnim, itemScroll, UiTokens.RATE_OVERLAY * sm, dt, 0.002f);
+                if (Math.abs(itemScrollAnim - itemScroll) > 0.002f) active = true;
+            }
+            float targetI = layoutGroupTop + (itemIdx - itemScrollAnim) * layoutStep + layoutRowH * 0.5f;
+            if (itemSelY < 0f || instant || lastDiagAnimRoute != dKey) itemSelY = targetI;
+            else itemSelY = approachPx(itemSelY, targetI, UiTokens.RATE_OVERLAY * sm, dt);
+            if (Math.abs(itemSelY - targetI) > 0.3f) active = true;
+            lastDiagAnimRoute = dKey;
+            for (int i = 0; i < diag.rows.size() && i < toggleAnims.length; i++) {
+                if (!diag.rows.get(i).isBool) continue;
+                float target = diag.rows.get(i).boolOn ? 1f : 0f;
+                if (instant || routeJustChanged) toggleAnims[i] = target;
+                else {
+                    toggleAnims[i] = approachPx(toggleAnims[i], target, instant ? 1000f : (UiTokens.RATE_OVERLAY * sm), dt, 0.004f);
+                    if (Math.abs(toggleAnims[i] - target) > 0.004f) active = true;
+                }
+            }
+            lastAnimKey = page;
+        } else if (page == PAGE_SETTINGS && setZone == 1) {
             if (itemScrollAnim < 0f || animKey != lastAnimKey || instant) itemScrollAnim = itemScroll;
             else {
                 itemScrollAnim = approachPx(itemScrollAnim, itemScroll, UiTokens.RATE_OVERLAY * sm, dt, 0.002f);
@@ -494,6 +551,7 @@ final class SettingsState {
 
     boolean handleKey(int keyCode, KeyEvent ev, Host h) {
         if (page == PAGE_MAIN) return false;
+        if (page == PAGE_DIAG) { diag.handleKey(keyCode, ev, this, h); return true; }
         boolean repeat = ev.getRepeatCount() > 0;
         long now = System.currentTimeMillis();
 
@@ -998,14 +1056,14 @@ final class SettingsState {
                 switch (p.key) {
                     case "check_update": h.openUpdateChecker(); break;
                     case "diagnostics": h.openDiagnostics(); break;
-                    case "diag_overview": h.openDiagnosticsPage(DiagnosticPanel.OVERVIEW); break;
-                    case "diag_paths": h.openDiagnosticsPage(DiagnosticPanel.PATHS); break;
-                    case "diag_quick": h.openDiagnosticsPage(DiagnosticPanel.QUICK); break;
-                    case "diag_debloat": h.openDiagnosticsPage(DiagnosticPanel.DEBLOAT); break;
-                    case "diag_profile": h.openDiagnosticsPage(DiagnosticPanel.PROFILE); break;
-                    case "diag_health": h.openDiagnosticsPage(DiagnosticPanel.HEALTH); break;
-                    case "diag_crashes": h.openDiagnosticsPage(DiagnosticPanel.CRASHES); break;
-                    case "diag_usage": h.openDiagnosticsPage(DiagnosticPanel.USAGE); break;
+                    case "diag_overview": h.openDiagnosticsPage(DiagCenter.OVERVIEW); break;
+                    case "diag_paths": h.openDiagnosticsPage(DiagCenter.PATHS); break;
+                    case "diag_quick": h.openDiagnosticsPage(DiagCenter.QUICK); break;
+                    case "diag_debloat": h.openDiagnosticsPage(DiagCenter.DEBLOAT); break;
+                    case "diag_profile": h.openDiagnosticsPage(DiagCenter.PROFILE); break;
+                    case "diag_health": h.openDiagnosticsPage(DiagCenter.HEALTH); break;
+                    case "diag_crashes": h.openDiagnosticsPage(DiagCenter.CRASHES); break;
+                    case "diag_usage": h.openDiagnosticsPage(DiagCenter.USAGE); break;
                     case "emergency_recovery":
                         h.openConfirm(4, "执行紧急恢复？", "立即停止自动清理并进入只读模式，恢复最近可恢复快照\n不会重启电视，也不会改变分辨率或刷新率", "emergency_recovery", 0);
                         break;

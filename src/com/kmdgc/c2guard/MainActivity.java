@@ -27,7 +27,6 @@ public class MainActivity extends Activity {
     private volatile long lastFeedbackAt;
     private AppSettings prefs;
     private String pendingBtCommand = null;
-    private DiagnosticPanel diagnostics;
     private FrameLayout hudLayer, contentRoot;
     private boolean pendingDiagnosticExport, exportInProgress, resumed;
     private static final int REQ_DIAGNOSTIC_EXPORT = 43;
@@ -60,10 +59,10 @@ public class MainActivity extends Activity {
             @Override public long sendSetCfg(String key, String value) { return repository.sendSetCfg(key, value); }
             @Override public void ensureApps() { repository.loadInstalledAppsAsync(true); }
             @Override public void openDiagnostics(boolean reducedMotion) {
-                openDiagnosticPanel(DiagnosticPanel.OVERVIEW, reducedMotion);
+                view.openDiagnosticCenter(DiagCenter.OVERVIEW);
             }
             @Override public void openDiagnosticsPage(int page, boolean reducedMotion) {
-                openDiagnosticPanel(page, reducedMotion);
+                view.openDiagnosticCenter(page);
             }
         });
         contentRoot = new FrameLayout(this);
@@ -83,7 +82,7 @@ public class MainActivity extends Activity {
     private void openStartupTarget() {
         int p = getIntent().getIntExtra("diag_page", -99);
         if (p >= -1 && p <= 8) {
-            if (p != DiagnosticPanel.INTRO) DiagnosticPanel.preferences(this).edit().putBoolean("intro", false).apply();
+            if (p != DiagCenter.INTRO) DiagCenter.preferences(this).edit().putBoolean("intro", false).apply();
             getIntent().removeExtra("diag_page");
             openDiagnosticPanel(p, false);
             return;
@@ -95,66 +94,35 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         if (!intent.hasExtra("diag_page")) return;
-        int p = intent.getIntExtra("diag_page", DiagnosticPanel.OVERVIEW);
+        int p = intent.getIntExtra("diag_page", DiagCenter.OVERVIEW);
         intent.removeExtra("diag_page");
         if (p < -1 || p > 8) return;
-        if (p != DiagnosticPanel.INTRO) DiagnosticPanel.preferences(this).edit().putBoolean("intro", false).apply();
+        if (p != DiagCenter.INTRO) DiagCenter.preferences(this).edit().putBoolean("intro", false).apply();
         // onNewIntent may run while paused (repository attached=false); start bridge before rendering page so initial panel_* commands are queued instead of dropped.
         if (repository != null) repository.start();
-        if (diagnostics != null) { diagnostics.dismiss(); diagnostics = null; }
         openDiagnosticPanel(p, false);
     }
 
     private void checkDiagnosticStartup() {
-        if (!resumed || isFinishing() || isDestroyed() || diagnostics != null) return;
-        if (DiagnosticPanel.preferences(this).getBoolean("intro", true)) {
-            openDiagnosticPanel(DiagnosticPanel.INTRO, true);
+        if (!resumed || isFinishing() || isDestroyed() || view == null || !view.isHomePage()) return;
+        if (DiagCenter.preferences(this).getBoolean("intro", true)) {
+            openDiagnosticPanel(DiagCenter.INTRO, true);
             return;
         }
         new Thread(() -> {
             boolean unseen = CrashJournal.hasUnseen(getApplicationContext());
             if (unseen) runOnUiThread(() -> {
-                if (resumed && !isFinishing() && !isDestroyed() && diagnostics == null)
-                    openDiagnosticPanel(DiagnosticPanel.CRASHES, true);
+                if (resumed && !isFinishing() && !isDestroyed() && view != null && view.isHomePage())
+                    openDiagnosticPanel(DiagCenter.CRASHES, true);
             });
         }, "diagnostic-startup").start();
     }
 
     private void openDiagnosticPanel(int page, boolean reducedMotion) {
-        if (diagnostics != null || isFinishing() || isDestroyed()) return;
+        if (isFinishing() || isDestroyed() || view == null) return;
         CrashJournal.event(CrashJournal.Event.DIAGNOSTICS_OPEN);
-        diagnostics = new DiagnosticPanel(this, page, reducedMotion);
-        diagnostics.show();
-        // 诊断全屏页覆盖期间暂停底层主页 Canvas 帧循环（位移推入由窗口层渲染，结束后恢复）
-        if (view != null) view.stopAnimation();
-    }
-
-    void onDiagnosticsClosed(DiagnosticPanel panel) {
-        if (diagnostics == panel) diagnostics = null;
-        if (view != null) {
-            view.setTranslationX(0f);
-            if (resumed) view.startAnimation();
-        }
-    }
-
-    void attachFullScreenView(android.view.View v) {
-        if (contentRoot == null || v == null) return;
-        if (v.getParent() != contentRoot) contentRoot.addView(v, new FrameLayout.LayoutParams(-1, -1));
-    }
-
-    void detachFullScreenView(android.view.View v) {
-        if (contentRoot != null && v != null && v.getParent() == contentRoot) contentRoot.removeView(v);
-    }
-
-    android.view.View dashboardContentView() { return view; }
-
-    @Override public void onBackPressed() {
-        if (diagnostics != null) {
-            if (diagnostics.handleBackPressed()) return;
-            if (!isFinishing()) super.onBackPressed();
-            return;
-        }
-        super.onBackPressed();
+        // 诊断中心与设置中心统一走 DashboardView 内的 Canvas 页面引擎（选行/推入/推出完全同一套代码）
+        view.openDiagnosticCenter(page);
     }
 
     void requestDiagnosticExport() {
@@ -283,13 +251,11 @@ public class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         if (repository != null) repository.start();
-        if (diagnostics != null) diagnostics.resume();
         view.startAnimation();
     }
 
     @Override protected void onPause() {
         resumed = false;
-        if (diagnostics != null) diagnostics.pause();
         repository.stop();
         view.stopAnimation();
         super.onPause();
@@ -306,7 +272,6 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        if (diagnostics != null) diagnostics.dismiss();
         if (repository != null) { repository.release(); repository = null; }
         if (view != null) { view.release(); view = null; }
         Wallpapers.trimMemory();

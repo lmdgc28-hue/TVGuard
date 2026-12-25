@@ -204,12 +204,9 @@ final class DashboardView extends View {
             wake();
         }
         @Override public void ensureApps() { bridge.ensureApps(); }
-        @Override public void openDiagnostics() {
-            bridge.openDiagnostics(basicLevel() || "eco".equals(state.get("perf_mode", "balanced")));
-        }
-        @Override public void openDiagnosticsPage(int page) {
-            bridge.openDiagnosticsPage(page, basicLevel() || "eco".equals(state.get("perf_mode", "balanced")));
-        }
+        @Override public void openDiagnostics() { openDiagnosticCenter(DiagCenter.OVERVIEW); }
+        @Override public void openDiagnosticsPage(int page) { openDiagnosticCenter(page); }
+        @Override public void wakeFrame() { forceFrame = true; wake(); }
         @Override public void openSettingsSearch() {
             SettingsSearch.show(getContext(), (category, item) -> {
                 prepareNavSnapshot(); settings.navigateTo(category, item); wake();
@@ -223,6 +220,15 @@ final class DashboardView extends View {
         @Override public float animSpeedMul() { return basicLevel() ? 1000f : speedMul(); }
         @Override public android.content.Context context() { return getContext(); }
     };
+
+    /** 诊断中心与设置中心共用 Canvas 页面引擎：进入前抓旧页快照，由 updateInterpolations 的 navTransT 统一驱动推入。 */
+    boolean isHomePage() { return settings.page == SettingsState.PAGE_MAIN; }
+
+    void openDiagnosticCenter(int page) {
+        prepareNavSnapshot();
+        settings.openDiagnosticPage(page, settingsHost);
+        wake();
+    }
 
     private boolean resolveLightMode() {
         if ("light".equals(prefs.appearanceMode)) { autoPeriod = 1; return true; }
@@ -503,7 +509,7 @@ final class DashboardView extends View {
         styleRowAnim = stylePanelRow;
         renderer.dockFocusX = DashboardRenderer.DOCK_FIRST_X + focus * DashboardRenderer.DOCK_SLOT;
         navTransT = 1f; navSnapValid = false;
-        lastNavKey = settings.page * 10 + settings.setZone;
+        lastNavKey = currentNavKey();
     }
 
     private boolean updateInterpolations(float dt, float sm) {
@@ -572,7 +578,7 @@ final class DashboardView extends View {
         if (Math.abs(dockTarget - renderer.dockFocusX) > 0.25f) active = true;
 
         // Global page push/pop slide transition (one unified curve & speed multiplier)
-        int navKey = settings.page * 10 + settings.setZone;
+        int navKey = currentNavKey();
         if (lastNavKey != -1 && navKey != lastNavKey) {
             int rOld = navRankOf(lastNavKey), rNew = navRankOf(navKey);
             navDir = rNew >= rOld ? 1 : -1;
@@ -591,7 +597,13 @@ final class DashboardView extends View {
         return active;
     }
 
+    private int currentNavKey() {
+        if (settings.page == SettingsState.PAGE_DIAG) return 2000 + settings.diagNavRank();
+        return settings.page * 10 + settings.setZone;
+    }
+
     private int navRankOf(int key) {
+        if (key >= 2000) return 40 + (key - 2000);
         int pg = key / 10, zone = key % 10;
         if (pg == SettingsState.PAGE_MAIN) return 0;
         if (pg == SettingsState.PAGE_SETTINGS) return zone == 0 ? 10 : 20;
@@ -838,7 +850,8 @@ final class DashboardView extends View {
     private android.graphics.Bitmap parentBlurForCurrent() {
         int pg = settings.page;
         int key;
-        if (pg == SettingsState.PAGE_SETTINGS) key = settings.setZone == 0 ? 0 : 10;
+        if (pg == SettingsState.PAGE_DIAG) key = 0;
+        else if (pg == SettingsState.PAGE_SETTINGS) key = settings.setZone == 0 ? 0 : 10;
         else if (pg == SettingsState.PAGE_EDIT || pg == SettingsState.PAGE_WL || pg == SettingsState.PAGE_REPORT) key = 11;
         else if (pg == SettingsState.PAGE_WALL) key = settings.wallReturnPage == SettingsState.PAGE_MAIN ? 0 : 11;
         else if (pg == SettingsState.PAGE_CARDS) key = settings.cardsReturnPage == SettingsState.PAGE_MAIN ? 0 : 11;
@@ -1001,6 +1014,9 @@ final class DashboardView extends View {
             case SettingsState.PAGE_SETTINGS:
                 tapSettingsList(lx, ly, cr);
                 return;
+            case SettingsState.PAGE_DIAG:
+                tapDiagList(lx, ly);
+                return;
             case SettingsState.PAGE_EDIT:
                 if (tapEditor(lx, ly, cl, cr)) return;
                 // 触摸保存与遥控 OK 一样可能立即返回列表：先捕获当前三级页快照与父页模糊底，
@@ -1023,6 +1039,20 @@ final class DashboardView extends View {
                 // 上传页等触摸 OK 会切回壁画/主页/设置：同样先抓快照，保证与遥控路径一致的推入/退出动画。
                 if (settings.page == SettingsState.PAGE_UPLOAD) prepareNavSnapshot();
                 sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
+        }
+    }
+
+    private void tapDiagList(float lx, float ly) {
+        float top = settings.layoutGroupTop > 100f ? settings.layoutGroupTop : 204f;
+        float step = settings.layoutRowH > 10f ? settings.layoutRowH : 62f;
+        float sa = settings.itemScrollAnim >= 0f ? settings.itemScrollAnim : settings.itemScroll;
+        int idx = (int) Math.floor((ly - top) / step + sa);
+        if (ly >= top && idx >= 0 && idx < settings.diag.rows.size()) {
+            settings.itemIdx = idx;
+            settings.adjustDiagScroll();
+            prepareNavSnapshot();
+            clickSound(); wake();
+            sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
         }
     }
 
@@ -1432,7 +1462,7 @@ final class DashboardView extends View {
 
     private void openTile(int idx) {
         if (bridge == null) return;
-        int[] pages = {DiagnosticPanel.PATHS, DiagnosticPanel.QUICK, DiagnosticPanel.HEALTH, DiagnosticPanel.CRASHES};
+        int[] pages = {DiagCenter.PATHS, DiagCenter.QUICK, DiagCenter.HEALTH, DiagCenter.CRASHES};
         int i = Math.max(0, Math.min(pages.length - 1, idx));
         lastTile = i;
         bridge.openDiagnosticsPage(pages[i], basicLevel() || "eco".equals(state.get("perf_mode", "balanced")));
@@ -1441,6 +1471,7 @@ final class DashboardView extends View {
     /** True only when the key is likely to change page/setZone (avoids redundant software snapshot draws). */
     private boolean willChangeNavKey(int keyCode) {
         int pg = settings.page;
+        if (pg == SettingsState.PAGE_DIAG) return keyCode == KeyEvent.KEYCODE_BACK || isOkKey(keyCode);
         if (pg == SettingsState.PAGE_SETTINGS) {
             if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_MENU) return true;
             if (settings.setZone == 0) {

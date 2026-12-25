@@ -51,7 +51,7 @@ final class SettingsRenderer {
         CW = CR - CL;
 
         // 按菜单层级应用中英文自定义：设置分类/壁纸中心为二级，参数编辑/白名单/报告等为三级
-        k.fontLevel = (s.page == SettingsState.PAGE_SETTINGS || s.page == SettingsState.PAGE_WALL || s.page == SettingsState.PAGE_CARDS) ? 2 : 3;
+        k.fontLevel = (s.page == SettingsState.PAGE_SETTINGS || s.page == SettingsState.PAGE_WALL || s.page == SettingsState.PAGE_CARDS || s.page == SettingsState.PAGE_DIAG) ? 2 : 3;
         boolean bgBlurEdit = s.page == SettingsState.PAGE_EDIT && s.editParam != null && "wallpaper_blur".equals(s.editParam.key);
         if (bgBlurEdit) {
             // 「背景模糊度」滑块编辑页：整页背景直接用当前滑块值的实时壁纸（不再铺上级磨砂截图），拖到哪看到哪
@@ -79,6 +79,9 @@ final class SettingsRenderer {
             case SettingsState.PAGE_SETTINGS:
                 if (s.setZone == 0) drawRoot(k, c, s, st, prefs, pal);
                 else drawCategory(k, c, s, st, prefs, pal);
+                break;
+            case SettingsState.PAGE_DIAG:
+                drawDiagPage(k, c, s, pal);
                 break;
             case SettingsState.PAGE_EDIT: drawEditor(k, c, s, st, prefs, pal, bgDriftX, bgDriftY); break;
             case SettingsState.PAGE_WL: drawWhitelist(k, c, s, st, pal); break;
@@ -416,6 +419,93 @@ final class SettingsRenderer {
 
         drawBottomBar(k, c, pal, "上下键 选择参数   OK 键 调整或进入   返回键 回上级",
                 "第 " + (s.itemIdx + 1) + " / " + items.length + " 项", false);
+    }
+
+    private int diagColor(Palette pal, int tag) {
+        switch (tag) {
+            case DiagCenter.C_GREEN: return pal.green;
+            case DiagCenter.C_ORANGE: return pal.orange;
+            case DiagCenter.C_PURPLE: return pal.purple;
+            case DiagCenter.C_INDIGO: return pal.indigo;
+            case DiagCenter.C_TEAL: return pal.teal;
+            case DiagCenter.C_RED: return pal.red;
+            case DiagCenter.C_MUTED: return pal.label2;
+            default: return pal.accent;
+        }
+    }
+
+    /**
+     * 诊断中心页面：与设置中心分类列表 drawCategory 完全同一套组件与坐标（返回圆钮、Hero/大标题、分组卡、
+     * 同一 drawSelPill 平滑选中胶囊、分割线、开关 toggleAnims、右侧值、chevron、选中行说明脚注、底部提示条）。
+     */
+    private void drawDiagPage(CanvasKit k, Canvas c, SettingsState s, Palette pal) {
+        DiagCenter d = s.diag;
+        drawBackChrome(k, c, pal, null, null);
+        float groupTop;
+        if (pal.glass) {
+            drawHero(k, c, pal, 88f, 186f, diagColor(pal, d.heroColorTag), d.heroGlyph, d.heroTitle, d.heroDesc);
+            groupTop = 204f;
+        } else {
+            drawIos18LargeTitle(k, c, pal, d.heroTitle, d.heroDesc);
+            groupTop = 154f;
+        }
+
+        int n = d.rows.size();
+        int vis = SettingsState.VISIBLE_ITEMS;
+        float rowH = pal.glass ? 62f : 68f;
+        s.layoutGroupTop = groupTop; s.layoutRowH = rowH; s.layoutStep = rowH;
+        float cardBottom = groupTop + vis * rowH;
+        drawGroupCard(k, c, pal, CL, groupTop, CR, cardBottom, pal.glass ? UiTokens.R_LG : groupRadius(pal));
+
+        float sa = s.itemScrollAnim >= 0f ? s.itemScrollAnim : s.itemScroll;
+        int lo = Math.max(0, (int) Math.floor(sa) - 1), hi = Math.min(n - 1, (int) Math.ceil(sa) + vis);
+        float pillCy = (s.itemSelY > 0f) ? s.itemSelY : (groupTop + (s.itemIdx - sa) * rowH + rowH / 2f);
+
+        int cs = c.save();
+        c.clipRect(CL + 1f, groupTop + 1f, CR - 1f, cardBottom - 1f);
+        for (int idx = lo; idx <= hi; idx++) {
+            if (idx + 1 < n) {
+                float y = groupTop + (idx - sa) * rowH;
+                drawSeparator(k, c, pal, CL + 74f, y + rowH);
+            }
+        }
+        drawSelPill(k, c, pal, pillCy, rowH, 10f);
+
+        for (int idx = lo; idx <= hi; idx++) {
+            DiagCenter.Row r = d.rows.get(idx);
+            float y = groupTop + (idx - sa) * rowH, cy = y + rowH / 2f;
+            float iconSz = pal.glass ? 34f : 36f, iconLeft = CL + 20f;
+            Icons.iconSquare(k, c, iconLeft + iconSz / 2f, cy, iconSz, diagColor(pal, r.colorTag), r.glyph, pal.glass);
+            float textLeft = CL + 70f;
+            float valRight = CR - 58f, valMaxW = 270f;
+            float titleMaxRight = r.isBool ? (CR - 98f) : (r.chevron ? (valRight - valMaxW) : (CR - 36f));
+            float titleMaxW = Math.max(80f, titleMaxRight - textLeft - 24f);
+            k.txtBoxL(c, r.title, textLeft, cy + 6.5f, titleMaxW, UiTokens.FS_TITLE, pal.label, 0);
+            if (r.isBool) {
+                float ta = (idx >= 0 && idx < s.toggleAnims.length) ? s.toggleAnims[idx] : (r.boolOn ? 1f : 0f);
+                if (ta < 0f) ta = r.boolOn ? 1f : 0f;
+                k.toggle(c, CR - 86f, cy, r.boolOn, ta);
+            } else if (r.value != null && !r.value.isEmpty()) {
+                k.txtBoxR(c, r.value, valRight, cy + 5f, valMaxW, UiTokens.FS_BODY, valCol(pal), pal.glass ? 1 : 0);
+            }
+            if (r.chevron && !r.isBool) k.chevronR(c, CR - 32f, cy, pal.chevron);
+        }
+        c.restoreToCount(cs);
+
+        // Footnote：与设置中心一致优先展示当前选中行的说明，否则展示页面级脚注
+        String foot = "";
+        if (s.itemIdx >= 0 && s.itemIdx < n) foot = d.rows.get(s.itemIdx).sub;
+        if (foot == null || foot.isEmpty()) foot = d.footnote;
+        if (foot != null && !foot.isEmpty()) {
+            String[] fl = k.wrapLines(foot, CW - 44f, UiTokens.FS_CAPTION, 0, 2);
+            float fTop = cardBottom + 12f;
+            float fy0 = fl.length > 1 ? (fTop + 18f) : (fTop + 26f);
+            for (int i = 0; i < fl.length && i < 2; i++) {
+                k.txtBoxL(c, fl[i], CL + 6f, fy0 + i * 22f, CW - 44f, UiTokens.FS_CAPTION, pal.label2, 0);
+            }
+        }
+
+        drawBottomBar(k, c, pal, d.hintLeft, d.rightLabel, false);
     }
 
     private int colFootStrong(Palette pal) { return pal.light ? 0xFF34343C : 0xFFE6EAF4; }
