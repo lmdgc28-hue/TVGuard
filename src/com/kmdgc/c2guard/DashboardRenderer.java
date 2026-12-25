@@ -160,56 +160,58 @@ final class DashboardRenderer {
             k.focusRing(c, SEG_L, SEG_T, SEG_R, SEG_T + SEG_H, rad, segFocusAnim);
         }
 
-        // 右侧图例（先看右端宽度，再分配中间状态文案宽度，避免重叠）
+        // 内容交叉淡入淡出互不重叠：曲线层在 detailAnim 0..0.38 内淡出完毕，详情层在 0.55..1.0 才淡入
+        float easeT = detailAnim * detailAnim * (3f - 2f * detailAnim);
+        float tA = Colors.clamp01(1f - easeT / 0.38f);
+        float dA = Colors.clamp01((easeT - 0.55f) / 0.45f);
+
         float legendLeft = TREND_R - 24f;
-        if (detailAnim < 0.55f) {
+        if (tA > 0.01f) {
             float right = TREND_R - 24f;
             float fs = UiTokens.FS_CAPTION;
             String swapTxt = k.fit(m.legendDma, 160f, fs, 0);
             float sw = k.measure(swapTxt, fs, 0);
-            k.txtBoxR(c, swapTxt, right, SEG_T + 23f, 160f, fs, s.textSecondary, 0);
-            k.circle(c, right - sw - 10f, SEG_T + SEG_H * 0.5f, 3.4f, s.chartSwap);
+            k.txtBoxR(c, swapTxt, right, SEG_T + 23f, 160f, fs, Colors.withAlpha(s.textSecondary, (int) (255 * tA)), 0);
+            k.circle(c, right - sw - 10f, SEG_T + SEG_H * 0.5f, 3.4f, Colors.withAlpha(s.chartSwap, (int) (255 * tA)));
             float availRight = right - sw - 30f;
             String avTxt = k.fit(m.legendAvail, 210f, fs, 0);
             float aw = k.measure(avTxt, fs, 0);
-            k.txtBoxR(c, avTxt, availRight, SEG_T + 23f, 210f, fs, s.textSecondary, 0);
-            k.circle(c, availRight - aw - 10f, SEG_T + SEG_H * 0.5f, 3.4f, s.primary);
+            k.txtBoxR(c, avTxt, availRight, SEG_T + 23f, 210f, fs, Colors.withAlpha(s.textSecondary, (int) (255 * tA)), 0);
+            k.circle(c, availRight - aw - 10f, SEG_T + SEG_H * 0.5f, 3.4f, Colors.withAlpha(s.primary, (int) (255 * tA)));
             legendLeft = availRight - aw - 26f;
         }
-        float metaMax = Math.max(0f, legendLeft - (SEG_R + 18f));
+        float metaMax = Math.max(0f, TREND_R - 24f - (SEG_R + 18f));
         if (metaMax > 80f) {
-            String meta = detailAnim < 0.55f ? m.trendMeta : "保护门限与引擎开销";
-            k.txtBoxL(c, meta, SEG_R + 18f, SEG_T + 23f, metaMax, UiTokens.FS_CAPTION, s.textSecondary, 0);
+            if (tA > 0.01f) k.txtBoxL(c, m.trendMeta, SEG_R + 18f, SEG_T + 23f, Math.max(metaMax, legendLeft - (SEG_R + 18f)), UiTokens.FS_CAPTION, Colors.withAlpha(s.textSecondary, (int) (255 * tA)), 0);
+            if (dA > 0.01f) k.txtBoxL(c, "保护门限与引擎开销", SEG_R + 18f, SEG_T + 23f, metaMax, UiTokens.FS_CAPTION, Colors.withAlpha(s.textSecondary, (int) (255 * dA)), 0);
         }
 
-        // Plot / detail zone (clipped)
+        // Plot / detail zone (clipped, mutually exclusive alpha phases -> zero overlap)
         int cs = c.save();
         c.clipRect(TREND_L + 16f, PLOT_T - 8f, TREND_R - 16f, TREND_B - 12f);
-        if (detailAnim < 0.998f) drawChart(k, c, m, pal, s);
-        if (detailAnim > 0.002f) {
-            float dx = (1f - detailAnim) * 26f;
-            c.save();
-            c.translate(dx, 0f);
-            drawDetail(k, c, m, pal, s);
-            c.restore();
-        }
+        if (tA > 0.004f) drawChart(k, c, m, pal, s, tA);
+        if (dA > 0.004f) drawDetail(k, c, m, pal, s, dA);
         c.restoreToCount(cs);
 
-        if (detailAnim < 0.55f) {
+        if (tA > 0.01f) {
             float ay = TREND_B - 14f;
             int win = parseWindowMinutes(m.scaleShortText);
-            k.txtBoxL(c, "−" + win + " 分钟", PLOT_L, ay, 140f, UiTokens.FS_CAPTION, s.textSecondary, 0);
-            k.txtBoxC(c, "−" + (win / 2) + " 分钟", (PLOT_L + PLOT_R) * 0.5f, ay, 140f, UiTokens.FS_CAPTION, s.textSecondary, 0);
-            k.txtBoxR(c, "现在", PLOT_R, ay, 80f, UiTokens.FS_CAPTION, s.textSecondary, 1);
-        } else {
-            k.txtBoxL(c, m.detailLineLeft, TREND_L + 28f, TREND_B - 14f, 740f, UiTokens.FS_CAPTION, s.textSecondary, 0);
-            k.txtBoxR(c, m.detailLineRight, TREND_R - 28f, TREND_B - 14f, 360f, UiTokens.FS_CAPTION, s.textSecondary, 0);
+            int tc = Colors.withAlpha(s.textSecondary, (int) (255 * tA));
+            k.txtBoxL(c, "−" + win + " 分钟", PLOT_L, ay, 140f, UiTokens.FS_CAPTION, tc, 0);
+            k.txtBoxC(c, "−" + (win / 2) + " 分钟", (PLOT_L + PLOT_R) * 0.5f, ay, 140f, UiTokens.FS_CAPTION, tc, 0);
+            k.txtBoxR(c, "现在", PLOT_R, ay, 80f, UiTokens.FS_CAPTION, tc, 1);
+        }
+        if (dA > 0.01f) {
+            float ay = TREND_B - 14f;
+            k.txtBoxL(c, m.detailLineLeft, TREND_L + 28f, ay, 740f, UiTokens.FS_CAPTION, Colors.withAlpha(s.textSecondary, (int) (255 * dA)), 0);
+            k.txtBoxR(c, m.detailLineRight, TREND_R - 28f, ay, 360f, UiTokens.FS_CAPTION, Colors.withAlpha(s.textSecondary, (int) (255 * dA)), 0);
         }
     }
 
-    private void drawChart(CanvasKit k, Canvas c, ScreenModel m, Palette pal, UiTokens.Scheme s) {
+    private void drawChart(CanvasKit k, Canvas c, ScreenModel m, Palette pal, UiTokens.Scheme s, float alpha) {
         Paint p = k.p;
-        p.setShader(null); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(UiTokens.STROKE_HAIRLINE); p.setColor(s.grid);
+        p.setShader(null); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(UiTokens.STROKE_HAIRLINE);
+        p.setColor(Colors.withAlpha(s.grid, (int) (((s.grid >>> 24) & 255) * alpha)));
         for (int i = 0; i < 3; i++) {
             float y = PLOT_T + (PLOT_B - PLOT_T) * i / 2f;
             c.drawLine(PLOT_L, y, PLOT_R, y, p);
@@ -218,7 +220,7 @@ final class DashboardRenderer {
 
         int n = m.history.size(), start = m.windowStart, cnt = n - start;
         if (cnt <= 1) {
-            drawTrendEmpty(k, c, s);
+            drawTrendEmpty(k, c, s, alpha);
             return;
         }
         float topA = PLOT_T + 3f, botA = PLOT_B - 2f;
@@ -229,23 +231,24 @@ final class DashboardRenderer {
         buildSmooth(chartA, m.history, start, cnt, 0, PLOT_L, botA, w, botA - topA, rngA[0], rngA[1]);
         buildSmooth(chartD, m.history, start, cnt, 1, PLOT_L, botA, w, botA - topA, rngD[0], rngD[1]);
 
-        drawSeries(k, c, chartD, s.chartSwap, 36, PLOT_L, PLOT_R, PLOT_T, PLOT_B, 2.2f, 2);
-        drawSeries(k, c, chartA, s.primary, 50, PLOT_L, PLOT_R, PLOT_T, PLOT_B, 2.6f, 1);
+        drawSeries(k, c, chartD, s.chartSwap, (int) (36 * alpha), PLOT_L, PLOT_R, PLOT_T, PLOT_B, 2.2f, 2, alpha);
+        drawSeries(k, c, chartA, s.primary, (int) (50 * alpha), PLOT_L, PLOT_R, PLOT_T, PLOT_B, 2.6f, 1, alpha);
 
         float[] last = m.history.get(n - 1);
         float ya = botA - Colors.clamp01((last[0] - rngA[0]) / (rngA[1] - rngA[0])) * (botA - topA);
         float yd = botA - Colors.clamp01((last[1] - rngD[0]) / (rngD[1] - rngD[0])) * (botA - topA);
-        endpoint(k, c, PLOT_R - 1f, yd, s.chartSwap, s.surface);
-        endpoint(k, c, PLOT_R - 1f, ya, s.primary, s.surface);
+        endpoint(k, c, PLOT_R - 1f, yd, Colors.withAlpha(s.chartSwap, (int) (255 * alpha)), s.surface);
+        endpoint(k, c, PLOT_R - 1f, ya, Colors.withAlpha(s.primary, (int) (255 * alpha)), s.surface);
     }
 
-    private void drawTrendEmpty(CanvasKit k, Canvas c, UiTokens.Scheme s) {
+    private void drawTrendEmpty(CanvasKit k, Canvas c, UiTokens.Scheme s, float alpha) {
         float cx = (PLOT_L + PLOT_R) * 0.5f, cy = (PLOT_T + PLOT_B) * 0.5f;
-        Icons.glyph(k, c, Icons.SPEED, cx, cy - 15f, 6.5f, s.textSecondary);
-        k.txtBoxC(c, "正在积累趋势样本，巡检后自动绘制曲线", cx, cy + 14f, 480f, UiTokens.FS_BODY, s.textSecondary, 1);
+        int col = Colors.withAlpha(s.textSecondary, (int) (255 * alpha));
+        Icons.glyph(k, c, Icons.SPEED, cx, cy - 15f, 6.5f, col);
+        k.txtBoxC(c, "正在积累趋势样本，巡检后自动绘制曲线", cx, cy + 14f, 480f, UiTokens.FS_BODY, col, 1);
     }
 
-    private void drawSeries(CanvasKit k, Canvas c, Path line, int color, int areaAlpha, float l, float r, float t, float b, float lineW, int slot) {
+    private void drawSeries(CanvasKit k, Canvas c, Path line, int color, int areaAlpha, float l, float r, float t, float b, float lineW, int slot, float alpha) {
         Path area = areaPath;
         area.reset();
         area.set(line);
@@ -264,7 +267,7 @@ final class DashboardRenderer {
         p.setShader(null);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND);
-        p.setStrokeWidth(lineW); p.setColor(color);
+        p.setStrokeWidth(lineW); p.setColor(Colors.withAlpha(color, (int) (255 * alpha)));
         c.drawPath(line, p);
         p.setStrokeCap(Paint.Cap.BUTT); p.setStrokeJoin(Paint.Join.MITER); p.setStyle(Paint.Style.FILL);
     }
@@ -274,17 +277,20 @@ final class DashboardRenderer {
         k.circle(c, x, y, 2.2f, core);
     }
 
-    private void drawDetail(CanvasKit k, Canvas c, ScreenModel m, Palette pal, UiTokens.Scheme s) {
+    private void drawDetail(CanvasKit k, Canvas c, ScreenModel m, Palette pal, UiTokens.Scheme s, float alpha) {
         float step = (PLOT_R - PLOT_L) / 4f, pad = 14f;
         for (int i = 0; i < 4; i++) {
-            int col = i == 0 ? s.primary : (i == 1 ? s.chartSwap : (i == 2 ? s.warning : s.success));
+            int baseCol = i == 0 ? s.primary : (i == 1 ? s.chartSwap : (i == 2 ? s.warning : s.success));
+            int col = Colors.withAlpha(baseCol, (int) (255 * alpha));
             float l = PLOT_L + i * step, r = l + step - pad * 0.5f;
             if (i > 0) l += pad * 0.5f;
             float top = PLOT_T + 2f, bot = PLOT_B - 2f;
-            k.round(c, l, top, r, bot, UiTokens.R_MD, pal.glass ? (pal.light ? 0x42FFFFFF : 0x2EFFFFFF) : s.elevated2);
+            int cardBase = pal.glass ? (pal.light ? 0x62FFFFFF : 0x38FFFFFF) : s.elevated2;
+            int cardFill = Colors.withAlpha(cardBase & 0x00FFFFFF, (int) (((cardBase >>> 24) & 255) * alpha));
+            k.round(c, l, top, r, bot, UiTokens.R_MD, cardFill);
             k.circle(c, l + 18f, top + 19f, 3.4f, col);
-            k.txtBoxL(c, DETAIL_LABELS[i], l + 28f, top + 23f, (r - l) - 38f, UiTokens.FS_CAPTION, s.textSecondary, 0);
-            k.txtBoxL(c, m.diagBig[i], l + 18f, top + 52f, (r - l) - 32f, UiTokens.FS_TITLE, s.textPrimary, 2);
+            k.txtBoxL(c, DETAIL_LABELS[i], l + 28f, top + 23f, (r - l) - 38f, UiTokens.FS_CAPTION, Colors.withAlpha(s.textSecondary, (int) (255 * alpha)), 0);
+            k.txtBoxL(c, m.diagBig[i], l + 18f, top + 52f, (r - l) - 32f, UiTokens.FS_TITLE, Colors.withAlpha(s.textPrimary, (int) (255 * alpha)), 2);
         }
     }
 

@@ -39,7 +39,7 @@ final class SettingsRenderer {
         CW = CR - CL;
 
         // 按菜单层级应用中英文自定义：设置分类/壁纸中心为二级，参数编辑/白名单/报告等为三级
-        k.fontLevel = (s.page == SettingsState.PAGE_SETTINGS || s.page == SettingsState.PAGE_WALL) ? 2 : 3;
+        k.fontLevel = (s.page == SettingsState.PAGE_SETTINGS || s.page == SettingsState.PAGE_WALL || s.page == SettingsState.PAGE_CARDS) ? 2 : 3;
         // 二三级菜单统一铺上级页面的磨砂玻璃模糊快照，透过半透明玻璃分组卡可见柔焦色彩
         if (s.page != SettingsState.PAGE_MAIN && frostedParent != null) {
             k.p.setShader(null); k.p.setStyle(Paint.Style.FILL); k.p.setAlpha(255);

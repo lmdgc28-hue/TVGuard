@@ -396,7 +396,9 @@ final class DashboardView extends View {
         @Override public void doFrame(long frameTimeNanos) {
             if (!resumed) return;
             float dt = lastFrameNanos == 0L ? 0.016f : (frameTimeNanos - lastFrameNanos) / 1000000000f;
-            if (dt < 0f || dt > 0.05f) dt = 0.016f; // after idle pause, start with one normal 16ms step (no first-frame lurch)
+            // 慢帧时按真实流逝时间推进（上限 100ms 防睡眠跳变），不再把 60ms 慢帧重置成 16ms 导致动画拖慢 3-4 倍
+            if (dt < 0f) dt = 0.016f;
+            if (dt > 0.1f) dt = 0.1f;
             lastFrameNanos = frameTimeNanos;
 
             // Scoped LAN upload server lifecycle: starts on page entry or explicit retry, 6s backoff on failure
@@ -518,7 +520,12 @@ final class DashboardView extends View {
             active = true; stackAnim += (1f - stackAnim) * (1f - (float) Math.exp(-UiTokens.RATE_OVERLAY * sm * dt));
             if (stackAnim > 0.998f) stackAnim = 1f;
         }
-        detailAnim = interpStep(detailAnim, detail ? 1f : 0f, UiTokens.RATE_OVERLAY * sm, dt, 0.003f, active); active = Math.abs((detail ? 1f : 0f) - detailAnim) > 0.003f || active;
+        // 分段切换采用固定 0.22s 时长插值（无指数长尾），快速到位不拖沓
+        float dTarget = detail ? 1f : 0f;
+        float dStep = dt * sm / 0.22f;
+        if (Math.abs(dTarget - detailAnim) <= dStep) detailAnim = dTarget;
+        else detailAnim += (dTarget > detailAnim ? dStep : -dStep);
+        active = Math.abs(dTarget - detailAnim) > 0.0005f || active;
         modalAnim = interpStep(modalAnim, confirmKind >= 0 ? 1f : 0f, UiTokens.RATE_OVERLAY * sm, dt, 0.003f, active); active = Math.abs((confirmKind >= 0 ? 1f : 0f) - modalAnim) > 0.003f || active;
         stylePanelAnim = interpStep(stylePanelAnim, stylePanelOpen ? 1f : 0f, UiTokens.RATE_OVERLAY * sm, dt, 0.003f, active); active = Math.abs((stylePanelOpen ? 1f : 0f) - stylePanelAnim) > 0.003f || active;
         styleModeAnim = interpStep(styleModeAnim, appearanceModeIndex(), UiTokens.RATE_OVERLAY * sm, dt, 0.004f, active); active = Math.abs(appearanceModeIndex() - styleModeAnim) > 0.004f || active;
@@ -902,9 +909,11 @@ final class DashboardView extends View {
                 return true;
             }
             if (topFocus >= 0) {
-                // 指标卡按 OK 直达健康/指标诊断详情，不再先弹「换卡片」绕路（自定义卡片收在外观设置内）
-                clickSound();
-                bridge.openDiagnosticsPage(DiagnosticPanel.HEALTH, basicLevel() || "eco".equals(state.get("perf_mode", "balanced")));
+                // 恢复原先直达体验：主页 4 张指标卡（可用内存/交换占用/CPU/GPU 温度）按 OK 进入「自定义主页卡片」二级页并定位当前卡槽
+                int slot = Math.max(0, Math.min(3, topFocus));
+                prepareNavSnapshot();
+                topFocus = -1; topFocusAnim = 0f; segFocused = false;
+                settings.openCards(SettingsState.PAGE_MAIN, slot, settingsHost);
                 wake();
                 return true;
             }

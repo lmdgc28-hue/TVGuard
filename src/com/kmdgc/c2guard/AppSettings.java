@@ -22,7 +22,7 @@ final class AppSettings {
     boolean soundOn;
     String framePref;         // auto / eco / smooth
     int trendMinutes;         // 20 / 40 / 80
-    final int[] homeCards = new int[]{0, 5, 1, 2}; // 4 home card slots (0..7 metric types)
+    final int[] homeCards = new int[]{0, 1, 2, 3}; // 4 home card slots (0..7 metric types)
 
     AppSettings(Context c) {
         appContext = c.getApplicationContext();
@@ -66,7 +66,7 @@ final class AppSettings {
     }
 
     void resetCards() {
-        homeCards[0] = 0; homeCards[1] = 5; homeCards[2] = 1; homeCards[3] = 2;
+        homeCards[0] = 0; homeCards[1] = 1; homeCards[2] = 2; homeCards[3] = 3;
         saveCards();
     }
 
