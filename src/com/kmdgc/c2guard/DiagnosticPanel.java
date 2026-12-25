@@ -28,6 +28,7 @@ import android.view.WindowManager;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
@@ -89,7 +90,10 @@ final class DiagnosticPanel {
     private int bannerMode = BANNER_INFO, opSeq = 0;
     private long bannerHoldUntil = 0L;
 
-    private LinearLayout root, nav, content, groups, usageArea;
+    private FrameLayout root, pageHost;
+    private View currentPageView;
+    private Runnable pageAnimRunner;
+    private LinearLayout content, groups, usageArea;
     private ScrollView scroll;
     private TextView headerTitle;
     private TextView thermal, statusBanner, statusBox, lastCleanBox, trendBox, capsBox, circuitBox, watchBox, auditBox;
@@ -131,10 +135,32 @@ final class DiagnosticPanel {
     }
 
     void show() {
-        root = column();
+        root = new FrameLayout(activity);
         theme = DiagTheme.resolve(activity);
         root.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         root.setPadding(dp(UiTokens.SP5), dp(UiTokens.SP4), dp(UiTokens.SP5), dp(UiTokens.SP4));
+        pageHost = new FrameLayout(activity);
+        root.addView(pageHost, new FrameLayout.LayoutParams(-1, -1));
+        View firstPage = buildPage();
+        pageHost.addView(firstPage, new FrameLayout.LayoutParams(-1, -1));
+        currentPageView = firstPage;
+        overlay = OverlayScaffold.panel(activity, theme, root);
+        overlay.setBackInterceptor(this::goBack);
+        overlay.getDialog().setOnDismissListener(d -> {
+            if (closed) return;
+            closed = true; stopSampling(); worker.shutdownNow();
+            cancelPageAnimator();
+            activity.onDiagnosticsClosed(this);
+            completeIntro();
+        });
+        // 目标焦点在 show 前就确定（首个可聚焦行/按钮），动画启动后下一帧一次性交付，禁止先默认后跳
+        View initial = firstFocusableIn(content);
+        if (initial == null) initial = root.findViewWithTag("nav_" + page);
+        overlay.show(initial);
+    }
+
+    /** 每页自带顶栏 / 提示条 / 滚动区，切页时旧页与新页可同时参与同一套推入滑出过渡（与设置中心一致）。 */
+    private View createPageView() {
         headerBar = row();
         headerBar.setPadding(0, 0, 0, dp(UiTokens.SP2));
         // 固定最小高度 = 返回钮高度 + 顶栏下边距，避免切到二/三级页时动态 addView 改变顶栏高度、
@@ -146,7 +172,7 @@ final class DiagnosticPanel {
         backLp.setMargins(0, 0, dp(10), 0);
         backBtn.setVisibility(View.INVISIBLE);
         headerBar.addView(backBtn, backLp);
-        headerTitle = label(pageTitle(route), (int) UiTokens.OVERLAY_TITLE_SP, theme.text);
+        headerTitle = label("", (int) UiTokens.OVERLAY_TITLE_SP, theme.text);
         headerTitle.setTypeface(UiTokens.typeface(2));
         headerTitle.setPadding(dp(DesignTokens.XS), dp(DesignTokens.XS), dp(DesignTokens.XS), dp(DesignTokens.XS));
         headerBar.addView(headerTitle, new LinearLayout.LayoutParams(0, -2, 1));
@@ -155,10 +181,7 @@ final class DiagnosticPanel {
         headerMeta.setPadding(0, 0, dp(12), 0);
         headerBar.addView(headerMeta);
         headerBar.addView(closeButton());
-        root.addView(headerBar);
-        nav = column();
-        nav.setVisibility(View.GONE);
-        root.addView(nav, new LinearLayout.LayoutParams(0, 0));
+
         statusBanner = label(R.string.diag_hub_banner, DesignTokens.SMALL_SP, theme.text2);
         statusBanner.setTag("statusBanner");
         statusBanner.setSingleLine(true);
@@ -168,27 +191,19 @@ final class DiagnosticPanel {
         statusBanner.setVisibility(View.INVISIBLE);
         LinearLayout.LayoutParams blp2 = new LinearLayout.LayoutParams(-1, -2);
         blp2.setMargins(0, 0, 0, dp(DesignTokens.XS));
-        root.addView(statusBanner, blp2);
+
         scroll = new FocusFollowScrollView(activity, this);
         scroll.setFillViewport(true);
         scroll.setSmoothScrollingEnabled(false);
         scroll.setVerticalScrollBarEnabled(false);
         content = column();
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        renderCurrent();
-        overlay = OverlayScaffold.panel(activity, theme, root);
-        overlay.setBackInterceptor(this::goBack);
-        overlay.getDialog().setOnDismissListener(d -> {
-            if (closed) return;
-            closed = true; stopSampling(); worker.shutdownNow();
-            activity.onDiagnosticsClosed(this);
-            completeIntro();
-        });
-        // 目标焦点在 show 前就确定（首个可聚焦行/按钮），动画启动后下一帧一次性交付，禁止先默认后跳
-        View initial = firstFocusableIn(content);
-        if (initial == null) initial = root.findViewWithTag("nav_" + page);
-        overlay.show(initial);
+
+        LinearLayout page = column();
+        page.addView(headerBar, new LinearLayout.LayoutParams(-1, -2));
+        page.addView(statusBanner, blp2);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        return page;
     }
 
     private static String pageTitle(String r) { return r == null ? "" : r; }
@@ -202,7 +217,7 @@ final class DiagnosticPanel {
 
     void pause() { active = false; stopSampling(); }
     void resume() { if (!closed) { active = true; requestStatusRefresh(null); } }
-    void dismiss() { if (!closed && overlay != null) overlay.dismiss(); }
+    void dismiss() { cancelPageAnimator(); if (!closed && overlay != null) overlay.dismiss(); }
 
     private void postFocusContentFirst() {
         // 触屏手机（touch mode）不需要程序性抢焦点；否则 ScrollView 会为聚焦首个可点行二次滚动，切页看起来跳一下。
@@ -289,11 +304,17 @@ final class DiagnosticPanel {
     private void renderPage() { renderCurrent(); }
 
     private void renderCurrent() {
-        if (scroll != null) scroll.scrollTo(0, 0);
-        routeStatusUpdaters.clear();
-        content.removeAllViews();
-        resetPageRefs();
+        if (pageHost == null) return;
+        View page = buildPage();
+        swapPage(page);
+    }
+
+    /** 构建当前 route 的完整一页（新建独立的 header/status/scroll 视图树，不破坏仍在过渡的旧页）。 */
+    private View buildPage() {
         theme = DiagTheme.resolve(activity);
+        View pageView = createPageView();
+        routeStatusUpdaters.clear();
+        resetPageRefs();
         if (statusBanner != null) setBannerStyled("", BANNER_INFO, 0L);
         glowEnabled = FeatureFlags.get(activity, FeatureFlags.FOCUS_GLOW);
         switch (route) {
@@ -316,6 +337,108 @@ final class DiagnosticPanel {
             default: renderHub(); break;
         }
         updateHeader();
+        return pageView;
+    }
+
+    /** 原地替换当前页（动作完成刷新、较剪纸主题等非导航场景）：无过渡动画。 */
+    private void swapPage(View page) {
+        cancelPageAnimator();
+        if (pageHost != null) {
+            for (int i = pageHost.getChildCount() - 1; i >= 0; i--) {
+                View c = pageHost.getChildAt(i);
+                if (c != page) {
+                    c.animate().cancel();
+                    c.setTranslationX(0f);
+                    c.setClipBounds(null);
+                    pageHost.removeViewAt(i);
+                }
+            }
+            if (page.getParent() != pageHost) pageHost.addView(page, new FrameLayout.LayoutParams(-1, -1));
+        }
+        page.setTranslationX(0f);
+        page.setClipBounds(null);
+        currentPageView = page;
+    }
+
+    /**
+     * 与设置中心完全一致的 iOS Push / Pop 过渡：240ms、线性进度 + easeOutCubic（1-(1-t)^3），
+     * 旧页左移 340/1280 同步视差、新页从右侧整屏滑入（pop 相反：父页从左侧 340/1280 视差回位、当前页滑出右侧）。
+     * 原生页背景透明，因此用 setClipBounds 在分界处裁掉被遮挡的一侧，保证新旧两页内容不重叠；
+     * 两页均为实时 View 而非位图，4K 屏上不会出现过渡末帧清晰度突变的跳变。
+     */
+    private void renderCurrentAnimated(int dir) {
+        if (pageHost == null || currentPageView == null || motionReduced() || pageHost.getWidth() <= 0 || pageHost.getHeight() <= 0) {
+            renderCurrent();
+            return;
+        }
+        cancelPageAnimator();
+        for (int i = pageHost.getChildCount() - 1; i >= 0; i--) {
+            View c = pageHost.getChildAt(i);
+            if (c != currentPageView) {
+                c.animate().cancel();
+                pageHost.removeViewAt(i);
+            }
+        }
+        final View oldPage = currentPageView;
+        oldPage.animate().cancel();
+        oldPage.setTranslationX(0f);
+        oldPage.setClipBounds(null);
+        final int w = pageHost.getWidth(), h = pageHost.getHeight();
+        final View newPage = buildPage();
+        pageHost.addView(newPage, new FrameLayout.LayoutParams(-1, -1));
+        currentPageView = newPage;
+        final float parallax = w * (340f / 1280f);
+        applyPageSlideFrame(dir, 0f, w, h, parallax, oldPage, newPage);
+        // 设置中心的切页动画不随系统 animator_duration_scale 缩放（固定 240ms）；这里用帧回调按真实纳秒计时，
+        // 保持与设置中心完全同速同曲线，避免电视上系统动画缩放 0.5x 时诊断中心只有 120ms 的不一致。
+        final long startNs = System.nanoTime();
+        final Runnable runner = new Runnable() {
+            @Override public void run() {
+                if (pageAnimRunner != this) return;
+                float t = Math.min(1f, (System.nanoTime() - startNs) / 1000000f / UiTokens.MOTION_SLIDE_MS);
+                float ease = 1f - (1f - t) * (1f - t) * (1f - t);
+                applyPageSlideFrame(dir, ease, w, h, parallax, oldPage, newPage);
+                if (t < 1f) {
+                    newPage.postOnAnimation(this);
+                } else {
+                    pageAnimRunner = null;
+                    oldPage.setTranslationX(0f);
+                    oldPage.setClipBounds(null);
+                    newPage.setTranslationX(0f);
+                    newPage.setClipBounds(null);
+                    if (oldPage.getParent() == pageHost) pageHost.removeView(oldPage);
+                }
+            }
+        };
+        pageAnimRunner = runner;
+        newPage.postOnAnimation(runner);
+        postFocusContentFirst();
+    }
+
+    private static void applyPageSlideFrame(int dir, float ease, int w, int h, float parallax, View oldPage, View newPage) {
+        if (dir > 0) {
+            // Push：旧页左移视差距离，新页从右侧整屏滑入；旧页只保留新页左边界以左可见部分。
+            float oldTx = -parallax * ease;
+            float newTx = (1f - ease) * w;
+            oldPage.setTranslationX(oldTx);
+            newPage.setTranslationX(newTx);
+            int clipRight = Math.max(0, Math.min(w, Math.round(newTx - oldTx)));
+            oldPage.setClipBounds(new android.graphics.Rect(0, 0, clipRight, h));
+            newPage.setClipBounds(null);
+        } else {
+            // Pop：父页从左侧视差回位，当前页整屏滑出右侧；新页保留旧页左边界以左可见部分。
+            float newTx = -parallax * (1f - ease);
+            float oldTx = ease * w;
+            newPage.setTranslationX(newTx);
+            oldPage.setTranslationX(oldTx);
+            int clipRight = Math.max(0, Math.min(w, Math.round(oldTx - newTx)));
+            newPage.setClipBounds(new android.graphics.Rect(0, 0, clipRight, h));
+            oldPage.setClipBounds(null);
+        }
+    }
+
+    private void cancelPageAnimator() {
+        pageAnimRunner = null;
     }
 
     /** 进入下一级页面（压栈），支持 3~4 级菜单。 */
@@ -325,8 +448,7 @@ final class DiagnosticPanel {
         route = r;
         page = pageOfRoute(r);
         bannerMode = BANNER_INFO; bannerHoldUntil = 0L;
-        renderCurrent();
-        postFocusContentFirst();
+        renderCurrentAnimated(1);
     }
 
     /** 兼容旧入口：按顶层页面枚举跳转（主页 4 个入口卡 / Dock 诊断中心 直链）。 */
@@ -343,8 +465,7 @@ final class DiagnosticPanel {
         else return false;
         page = pageOfRoute(route);
         bannerMode = BANNER_INFO; bannerHoldUntil = 0L;
-        renderCurrent();
-        postFocusContentFirst();
+        renderCurrentAnimated(-1);
         return true;
     }
 
@@ -1912,13 +2033,21 @@ final class DiagnosticPanel {
     }
 
     private void scrollIntoView(View v) {
-        if (scroll == null) return;
+        if (v == null) return;
         v.post(() -> {
             try {
+                // 过渡期间新旧两页同时挂载：必须用该行自己所属的 ScrollView，不能用全局当前页 scroll。
+                ScrollView sc = null;
+                android.view.ViewParent p = v.getParent();
+                while (p != null) {
+                    if (p instanceof ScrollView) { sc = (ScrollView) p; break; }
+                    p = p.getParent();
+                }
+                if (sc == null) return;
                 android.graphics.Rect r = new android.graphics.Rect();
                 v.getDrawingRect(r);
-                scroll.offsetDescendantRectToMyCoords(v, r);
-                scroll.requestChildRectangleOnScreen(v, r, false);
+                sc.offsetDescendantRectToMyCoords(v, r);
+                sc.requestChildRectangleOnScreen(v, r, false);
             } catch (Throwable ignored) {}
         });
     }
