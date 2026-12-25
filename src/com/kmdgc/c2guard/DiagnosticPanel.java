@@ -137,6 +137,15 @@ final class DiagnosticPanel {
         root.setPadding(dp(UiTokens.SP5), dp(UiTokens.SP4), dp(UiTokens.SP5), dp(UiTokens.SP4));
         headerBar = row();
         headerBar.setPadding(0, 0, 0, dp(UiTokens.SP2));
+        // 固定最小高度 = 返回钮高度 + 顶栏下边距，避免切到二/三级页时动态 addView 改变顶栏高度、
+        // 把标题与下方内容整体挤动（高密度手机屏上 dp(42) 返回钮明显高于标题行高，表现最明显）。
+        headerBar.setMinimumHeight(dp(50));
+        // 返回钮常驻布局（总页仅 INVISIBLE 占位）：标题起始 X 与顶栏高度在所有层级保持一致。
+        backBtn = backCircleButton(v -> { clickSound(); goBack(); });
+        LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        backLp.setMargins(0, 0, dp(10), 0);
+        backBtn.setVisibility(View.INVISIBLE);
+        headerBar.addView(backBtn, backLp);
         headerTitle = label(pageTitle(route), (int) UiTokens.OVERLAY_TITLE_SP, theme.text);
         headerTitle.setTypeface(UiTokens.typeface(2));
         headerTitle.setPadding(dp(DesignTokens.XS), dp(DesignTokens.XS), dp(DesignTokens.XS), dp(DesignTokens.XS));
@@ -154,7 +163,7 @@ final class DiagnosticPanel {
         statusBanner.setTag("statusBanner");
         statusBanner.setSingleLine(true);
         statusBanner.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        statusBanner.setPadding(dp(DesignTokens.XS), dp(4), dp(DesignTokens.XS), dp(4));
+        statusBanner.setPadding(dp(DesignTokens.XS), dp(DesignTokens.SM), dp(DesignTokens.XS), dp(DesignTokens.SM));
         statusBanner.setBackground(new android.graphics.drawable.ColorDrawable(0));
         statusBanner.setVisibility(View.INVISIBLE);
         LinearLayout.LayoutParams blp2 = new LinearLayout.LayoutParams(-1, -2);
@@ -196,6 +205,9 @@ final class DiagnosticPanel {
     void dismiss() { if (!closed && overlay != null) overlay.dismiss(); }
 
     private void postFocusContentFirst() {
+        // 触屏手机（touch mode）不需要程序性抢焦点；否则 ScrollView 会为聚焦首个可点行二次滚动，切页看起来跳一下。
+        // 遥控/键盘（非 touch mode）仍自动聚焦首行，保持 TV 遥控操作路径不变。
+        if (content == null || content.isInTouchMode()) return;
         content.post(() -> {
             View v = firstFocusableIn(content);
             if (v != null) v.requestFocus();
@@ -283,9 +295,7 @@ final class DiagnosticPanel {
         resetPageRefs();
         theme = DiagTheme.resolve(activity);
         if (statusBanner != null) setBannerStyled("", BANNER_INFO, 0L);
-        updateHeader();
         glowEnabled = FeatureFlags.get(activity, FeatureFlags.FOCUS_GLOW);
-        renderRouteChromePrepare();
         switch (route) {
             case R_QUICK: renderQuickRoot(); break;
             case R_QUICK_REC: renderQuickRecords(); break;
@@ -306,24 +316,6 @@ final class DiagnosticPanel {
             default: renderHub(); break;
         }
         updateHeader();
-    }
-
-    /** 先按 route 粗定位顶栏（返回钮显隐与初始标题），内容渲染完成后再刷新为精确标题与条目数。 */
-    private void renderRouteChromePrepare() {
-        boolean hub = R_HUB.equals(route) || R_INTRO.equals(route);
-        if (headerTitle != null) headerTitle.setText("");
-        if (headerMeta != null) headerMeta.setText("");
-        if (headerBar != null) {
-            if (!hub && backBtn == null) {
-                backBtn = backCircleButton(v -> { clickSound(); goBack(); });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(42), dp(42));
-                lp.setMargins(0, 0, dp(10), 0);
-                headerBar.addView(backBtn, 0, lp);
-            } else if (hub && backBtn != null) {
-                headerBar.removeView(backBtn);
-                backBtn = null;
-            }
-        }
     }
 
     /** 进入下一级页面（压栈），支持 3~4 级菜单。 */
@@ -358,18 +350,10 @@ final class DiagnosticPanel {
 
     private void updateHeader() {
         boolean hub = R_HUB.equals(route) || R_INTRO.equals(route);
-        if (headerTitle != null) headerTitle.setText(hub ? "" : currentTitleRes != 0 ? activity.getString(currentTitleRes) : "");
+        // 总页与子页都保留一行非空文本（总页用不换行空格占位），保证标题行高一致，切页时内容不上下跳。
+        if (headerTitle != null) headerTitle.setText(hub ? "\u00A0" : currentTitleRes != 0 ? activity.getString(currentTitleRes) : "");
         if (headerMeta != null) headerMeta.setText(hub ? "" : activity.getString(R.string.diag_hub_count_fmt, currentCount));
-        if (headerBar == null) return;
-        if (!hub && backBtn == null) {
-            backBtn = backCircleButton(v -> { clickSound(); goBack(); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(42), dp(42));
-            lp.setMargins(0, 0, dp(10), 0);
-            headerBar.addView(backBtn, 0, lp);
-        } else if (hub && backBtn != null) {
-            headerBar.removeView(backBtn);
-            backBtn = null;
-        }
+        if (backBtn != null) backBtn.setVisibility(hub ? View.INVISIBLE : View.VISIBLE);
     }
 
     private void setMeta(int titleRes, int count) { currentTitleRes = titleRes; currentCount = count; }
@@ -1663,7 +1647,7 @@ final class DiagnosticPanel {
         if (mode == BANNER_INFO) {
             statusBanner.setTextColor(theme.text2);
             statusBanner.setBackground(new android.graphics.drawable.ColorDrawable(0));
-            statusBanner.setPadding(dp(DesignTokens.XS), dp(4), dp(DesignTokens.XS), dp(4));
+            statusBanner.setPadding(dp(DesignTokens.XS), dp(DesignTokens.SM), dp(DesignTokens.XS), dp(DesignTokens.SM));
             // 占位但不可见：保留固定高度，提示条出现/消失时页面内容不会上下跳动
             statusBanner.setVisibility(View.INVISIBLE);
         } else {

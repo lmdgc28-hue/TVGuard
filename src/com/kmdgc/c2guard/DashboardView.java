@@ -708,7 +708,10 @@ final class DashboardView extends View {
             overlayBlurPaint.setAlpha(255);
             raw.drawBitmap(overlayBlurBmp, null, fullCanvasRect, overlayBlurPaint);
         } else if (!basicLevel() && navTransT < 1f && navSnapValid && navSnap != null) {
-            // Standard iOS UINavigationController Push / Pop geometry (cached navNext bitmap, zero per-frame live redraw)
+            // iOS UINavigationController Push / Pop geometry：
+            // 离开的旧页用快照滑出（状态已切换，无法再实时重绘旧页），进入的新页直接矢量实时绘制。
+            // 旧版把新页也画进 1280×720 位图再放大，4K 屏(物理 3x)上过渡末帧切回原生矢量时文字/边缘会突然变清晰 => 跳变；
+            // 新页实时绘制后，过渡过程中与落位后的画面逐像素一致，结束时无任何闪跳。
             float t = navTransT;
             float ease = 1f - (1f - t) * (1f - t) * (1f - t);
             if (navDir > 0) {
@@ -717,16 +720,14 @@ final class DashboardView extends View {
                 raw.drawBitmap(navSnap, snapSrc, snapDst, snapBmpPaint);
                 raw.restoreToCount(sOld);
 
-                ensureNavNext();
                 int sNew = raw.save();
                 raw.translate((1f - ease) * UiConfig.W, 0f);
-                raw.drawBitmap(navNext, snapSrc, snapDst, snapBmpPaint);
+                drawPageContent(raw);
                 raw.restoreToCount(sNew);
             } else {
-                ensureNavNext();
                 int sNew = raw.save();
                 raw.translate(-(1f - ease) * 340f, 0f);
-                raw.drawBitmap(navNext, snapSrc, snapDst, snapBmpPaint);
+                drawPageContent(raw);
                 raw.restoreToCount(sNew);
 
                 int sOld = raw.save();
@@ -992,6 +993,7 @@ final class DashboardView extends View {
         if (ddx * ddx + ddy * ddy <= 40f * 40f) { sendTouchKey(KeyEvent.KEYCODE_BACK); return; }
         // 编辑页右上角「保存」胶囊
         if (settings.page == SettingsState.PAGE_EDIT && lx >= 1100f && ly >= 10f && ly <= 80f) {
+            prepareNavSnapshot();
             sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER); return;
         }
         switch (settings.page) {
@@ -1000,6 +1002,9 @@ final class DashboardView extends View {
                 return;
             case SettingsState.PAGE_EDIT:
                 if (tapEditor(lx, ly, cl, cr)) return;
+                // 触摸保存与遥控 OK 一样可能立即返回列表：先捕获当前三级页快照与父页模糊底，
+                // 否则 onKeyDown 的 willChangeNavKey 对 PAGE_EDIT 的 OK 返回 false，会无快照直接切页造成跳变。
+                prepareNavSnapshot();
                 sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
                 return;
             case SettingsState.PAGE_CARDS: {
@@ -1014,6 +1019,8 @@ final class DashboardView extends View {
                 tapWall(lx, ly);
                 return;
             default:
+                // 上传页等触摸 OK 会切回壁画/主页/设置：同样先抓快照，保证与遥控路径一致的推入/退出动画。
+                if (settings.page == SettingsState.PAGE_UPLOAD) prepareNavSnapshot();
                 sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
         }
     }
@@ -1025,6 +1032,9 @@ final class DashboardView extends View {
             int n = Params.CAT_NAMES.length;
             int i = (int) Math.floor((ly - top) / step);
             if (ly >= top && i >= 0 && i < n) {
+                // 触屏点分类不会经过 onKeyDown(willChangeNavKey)，必须在此显式抓取旧页快照，
+                // 否则一/二级页切换无滑动动画、父页模糊底缺失（回退到主页面模糊底），手机上表现为整页跳变。
+                prepareNavSnapshot();
                 settings.setCat = i;
                 settings.touchEnterCategory();
                 clickSound(); wake();
@@ -1127,6 +1137,8 @@ final class DashboardView extends View {
             if (ly >= top && v >= 0 && v < n) {
                 settings.touchSelectChoice(v);
                 clickSound(); wake();
+                // 外观类枚举（如字体样式中英分层）点选即保存并退回二级页：先抓三级页快照避免直接硬切。
+                prepareNavSnapshot();
                 sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
                 return true;
             }
@@ -1149,7 +1161,11 @@ final class DashboardView extends View {
     private void tapWall(float lx, float ly) {
         // 顶部分组标签 / 右上扫码上传按钮
         if (ly <= 70f) {
-            if (lx >= 980f) { settings.wpZone = 2; clickSound(); wake(); sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER); return; }
+            if (lx >= 980f) {
+                // 扫码传壁纸入口：触摸直接进上传页，先按点击前的画廊状态抓快照（保证动画与父页模糊底正确）。
+                prepareNavSnapshot();
+                settings.wpZone = 2; clickSound(); wake(); sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER); return;
+            }
             int g = (int) Math.floor((lx - 116f) / 212f);
             if (g >= 0 && g < Wallpapers.GROUP_NAMES.length && lx >= 128f + g * 212f - 8f) {
                 settings.wpGroup = g; settings.wpIdx = 0; settings.wpFirstRow = 0; settings.wpZone = 1;
@@ -1158,7 +1174,7 @@ final class DashboardView extends View {
             return;
         }
         int count = Wallpapers.countOf(settings.wpGroup);
-        if (count <= 0) { sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER); return; }
+        if (count <= 0) { prepareNavSnapshot(); sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER); return; }
         float off = settings.currentWpRowOffset();
         int col = (int) Math.floor((lx - 124f) / 356f);
         int row = (int) Math.floor((ly - 132f) / 238f + off);
