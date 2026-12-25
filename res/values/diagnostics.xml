@@ -61,7 +61,7 @@
     <string name="diag_usage">应用使用</string>
     <string name="diag_usage_flag">应用使用概览</string>
     <string name="diag_usage_desc">按需查看设备上已有的使用统计，仅在本机显示</string>
-    <string name="diag_usage_disabled">应用使用概览已关闭。可在本地设置中开启。</string>
+    <string name="diag_usage_disabled">应用使用概览已关闭。开启后仅在本机读取并显示系统使用统计，可随时关闭。</string>
     <string name="diag_usage_unavailable">系统未提供使用统计。</string>
     <string name="diag_usage_loading">正在读取使用统计…</string>
     <string name="diag_usage_note">仅显示有记录的第三方应用。建议结合实际使用情况检查。</string>
@@ -102,11 +102,11 @@
     <string name="diag_export_saf">选择位置导出（SAF）</string>
     <string name="diag_open_emergency">紧急恢复（停止自动清理并进入只读）</string>
     <string name="diag_exit_read_only">退出只读并恢复监控</string>
-    <string name="diag_quick_intro">遥控器快捷页：一键体检只读；清理、Stage C 和紧急恢复均需二次确认，绝不重启电视。</string>
+    <string name="diag_quick_intro">遥控器快捷页：一键体检只读；清理、阶段 C 和紧急恢复均需二次确认，绝不重启电视。</string>
     <string name="diag_checkup">一键体检（只读）</string>
-    <string name="diag_clean_a">立即清理（Stage A am kill）</string>
-    <string name="diag_clean_ab">深度清理（Stage A+B 强停顽固后台）</string>
-    <string name="diag_stage_c">Stage C 缓存裁剪（pm trim-caches）</string>
+    <string name="diag_clean_a">立即清理（阶段 A · am kill）</string>
+    <string name="diag_clean_ab">深度清理（阶段 A+B · 强停顽固后台）</string>
+    <string name="diag_stage_c">阶段 C 缓存裁剪（pm trim-caches）</string>
     <string name="diag_selftest">双路径与管道自检（含超时恢复测试）</string>
     <string name="diag_hud_toggle">切换极简 HUD（应用内右上角）</string>
     <string name="diag_quick_flags_off">该功能开关未开启：请在「设置」页开启对应开关后重试</string>
@@ -129,7 +129,7 @@
     <string name="diag_sim_recover">清除模拟并执行显式重连探测</string>
     <string name="diag_clear_fallback">清除回退提示横幅</string>
     <string name="diag_audit_title">最近白名单命令审计（最多 30 条，已脱敏）</string>
-    <string name="diag_audit_row_fmt">%1$s · %2$s · exit=%3$d · %4$s · 后端=%5$s</string>
+    <string name="diag_audit_row_fmt">%1$s · %2$s · 退出码=%3$d · %4$s · 后端=%5$s</string>
     <string name="diag_fallback_banner_fmt">回退提示：%1$s</string>
     <string name="diag_level_caps_fmt">等级 %1$s · UID %2$d · am/pm/dumpsys=%3$s/%4$s/%5$s · ping/logcat/settings=%6$s/%7$s/%8$s
 详情：%9$s</string>
@@ -206,7 +206,7 @@
     <string name="diag_emergency_confirm_msg">停止自动清理、关闭定时/待机维护与 Root 开关，并恢复 TVGuard 可恢复快照，完成后进入只读模式。不会重启电视，也不会修改显示参数。是否继续？</string>
     <string name="diag_exit_ro_confirm_msg">退出只读模式并解除紧急暂停；自动清理总开关保持关闭，需由你手动重新开启。确认继续？</string>
     <string name="diag_clean_ab_confirm_msg">深度清理仅对非保护、非前台、非屏保/输入法/投屏白名单且内存超过阈值的顽固应用执行 am force-stop，并自动跳过熔断中的应用。L2/L3 或只读模式下不会执行强停。确认执行？</string>
-    <string name="diag_clean_a_confirm_msg">Stage A 使用 am kill 清理非保护的后台缓存进程（不会强停应用服务）。执行前显示预估释放量，执行后给出预估与实测对比。确认执行？</string>
+    <string name="diag_clean_a_confirm_msg">阶段 A 使用 am kill 清理非保护的后台缓存进程（不会强停应用服务）。执行前显示预估释放量，执行后给出预估与实测对比。确认执行？</string>
     <string name="diag_restore_all_confirm_msg">恢复所有未关闭快照（停用的应用重新启用、AppOps/Private DNS 恢复原值）。不会修改不在快照中的内容。确认？</string>
     <string name="diag_home_sec_backend">双路径与运行模式</string>
     <string name="diag_home_sec_clean">清理体检 · 预计对比实测</string>
@@ -239,7 +239,7 @@
     <string name="diag_l2_paths_title">ADB / Root 双路径</string>
     <string name="diag_l2_paths_sub">通道级别、只读、Root 回退、熔断审计与模拟测试</string>
     <string name="diag_l2_quick_title">清理体检</string>
-    <string name="diag_l2_quick_sub">只读体检、Stage A / A+B / C 清理与诚实报告</string>
+    <string name="diag_l2_quick_sub">只读体检、阶段 A / A+B / C 清理与诚实报告</string>
     <string name="diag_l2_debloat_title">卸载审查与安全门</string>
     <string name="diag_l2_debloat_sub">门禁自检、停用与恢复快照、永不清理名单</string>
     <string name="diag_l2_profile_title">应用画像与存储</string>
@@ -272,4 +272,42 @@
     <string name="diag_sec_debloat">查禁与安全门</string>
     <string name="diag_sec_usage">使用记录</string>
     <string name="diag_scan_idle">尚未探测 · 按下方按钮开始</string>
+
+    <string name="diag_nav_overview">总览</string>
+    <string name="diag_nav_quick">清理体检</string>
+    <string name="diag_nav_paths">双路径</string>
+    <string name="diag_nav_debloat">卸载审查</string>
+    <string name="diag_nav_profile">画像存储</string>
+    <string name="diag_nav_health">健康洞察</string>
+    <string name="diag_nav_crashes">崩溃记录</string>
+    <string name="diag_nav_usage">使用统计</string>
+    <string name="diag_op_status">刷新状态</string>
+    <string name="diag_op_load">读取数据</string>
+    <string name="diag_op_save">保存名单</string>
+    <string name="diag_op_apply">应用设置</string>
+    <string name="diag_op_disable">停用应用</string>
+    <string name="diag_op_restore">恢复快照</string>
+    <string name="diag_op_scan">扫描</string>
+    <string name="diag_op_test">自检</string>
+    <string name="diag_op_loading_fmt">正在执行：%1$s…</string>
+    <string name="diag_op_done_fmt">已完成：%1$s</string>
+    <string name="diag_op_failed_fmt">未能完成：%1$s（%2$s）</string>
+    <string name="diag_error_class_fmt">错误类型：%1$s</string>
+    <string name="diag_empty_audit">暂无审计记录</string>
+    <string name="diag_empty_syslog">暂无系统日志关键行</string>
+    <string name="diag_empty_profiles">暂无应用画像数据</string>
+    <string name="diag_empty_storage">暂无缓存与存储明细</string>
+    <string name="diag_empty_crashes">暂无崩溃记录</string>
+    <string name="diag_empty_usage">暂无应用使用记录</string>
+    <string name="diag_copied_id">已复制事件 ID</string>
+    <string name="diag_debloat_disable_entry">停用此应用（需确认）</string>
+
+    <string name="diag_transport_fmt">传输：%1$s</string>
+    <string name="diag_empty_debloat">暂无可审查的应用（可先打开查禁审查开关后重新扫描）</string>
+
+    <string name="diag_l2_overview_title">诊断总览</string>
+    <string name="diag_syslog_note">说明：以下为系统 logcat 关键行归因（FATAL / ANR / LMK / 清理后2分钟），与 TVGuard 自身崩溃记录分开保存。</string>
+
+    <string name="diag_usage_enable">开启应用使用统计（仅本机显示）</string>
+    <string name="diag_usage_disable">关闭应用使用统计</string>
 </resources>

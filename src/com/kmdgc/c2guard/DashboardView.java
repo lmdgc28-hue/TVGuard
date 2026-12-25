@@ -65,7 +65,7 @@ final class DashboardView extends View {
     // Global unified motion state (drives all non-basic transitions with one speed multiplier)
     private boolean segFocused = false; // main page focus on 守护趋势/详细诊断 segmented control (remote reachable!)
     private int topFocus = -1; // -1 none; 0..3 top metric cards; 4 = 自定义卡片 header button
-    private int tileFocus = -1; // -1 none; 0..1 = bottom feature cards (双路径与安全 / 清理与体检)
+    private int tileFocus = -1; // -1 none; 0..3 = 2×2 bottom feature cards (双路径与安全 / 清理与体检 / 健康与网络 / 崩溃与用量)
     private float topFocusAnim = 0f, tileFocusAnim = 0f, prevDockFocusWeight = 0f, topFocusPos = 0f;
     private final float[] tilePressAnim = new float[DashboardRenderer.FEATURE_COUNT];
     private long lastTileStatusAt = 0L;
@@ -265,7 +265,7 @@ final class DashboardView extends View {
         renderer.setFeatureData(buildFeatureValues(), buildFeatureSubs());
     }
 
-    /** 主页底部两张面板卡片的真实数据：状态摘要合并进卡片，避免堆叠一排小格子。 */
+    /** 主页底部 2×2 功能入口卡片的真实数据：状态摘要合并进卡片，避免堆叠一排小格子。 */
     private String[] buildFeatureValues() {
         String[] v = new String[DashboardRenderer.FEATURE_COUNT];
         android.content.Context ctx = getContext();
@@ -275,6 +275,18 @@ final class DashboardView extends View {
         v[0] = lvl + " · Root " + (FeatureFlags.get(ctx, FeatureFlags.ROOT_ENABLED) ? "开" : "关");
         long cm = state.num("cleanable_mb", 0L), cp = state.num("cleanable_pkgs", 0L);
         v[1] = cm > 0L ? ("可清 " + cm + "M · " + cp + " 个应用") : "后台很干净";
+        float net = -1f;
+        try {
+            java.io.File dir = new java.io.File(ctx.getFilesDir(), "diagnostics");
+            KeyValueFile kv = new KeyValueFile(dir, "runtime_flags.properties");
+            String raw = kv.get("net_ms");
+            if (raw != null) net = Float.parseFloat(raw.trim());
+        } catch (Throwable ignored) {}
+        if (!(net > 0f)) net = (float) state.num("net_ms", -1L);
+        v[2] = net > 0f ? ("网络 " + Math.round(net) + " ms") : "健康洞察";
+        org.json.JSONObject st = readTileStatus(ctx);
+        int crashes = CrashJournal.hasUnseen(ctx) ? 1 : 0;
+        v[3] = crashes > 0 ? "有未查看异常" : "记录与导出";
         return v;
     }
 
@@ -289,6 +301,8 @@ final class DashboardView extends View {
         org.json.JSONObject t24 = st != null ? st.optJSONObject("trend24h") : null;
         int runs = t24 != null ? t24.optInt("runs", 0) : 0;
         sub[1] = runs > 0 ? ("24h 体检 " + runs + " 次 · 系统日志归因") : "系统日志与 AFR · 趋势体检";
+        sub[2] = "网络 · Private DNS · 热检查 · AFR";
+        sub[3] = "崩溃记录 · 应用用量 · 导出诊断包";
         return sub;
     }
 
@@ -872,18 +886,21 @@ final class DashboardView extends View {
         }
 
         if (tileFocus >= 0) {
+            int col = tileFocus % 2, row = tileFocus / 2;
             switch (keyCode) {
                 case KeyEvent.KEYCODE_DPAD_LEFT:
-                    if (tileFocus > 0) { tileFocus--; lastTile = tileFocus; clickSound(); }
+                    if (col > 0) { tileFocus--; lastTile = tileFocus; clickSound(); }
                     break;
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
-                    if (tileFocus < DashboardRenderer.FEATURE_COUNT - 1) { tileFocus++; lastTile = tileFocus; clickSound(); }
+                    if (col < 1) { tileFocus++; lastTile = tileFocus; clickSound(); }
                     break;
                 case KeyEvent.KEYCODE_DPAD_UP:
-                    tileFocus = -1; segFocused = true; clickSound();
+                    if (row > 0) { tileFocus -= 2; lastTile = tileFocus; clickSound(); }
+                    else { tileFocus = -1; segFocused = true; clickSound(); }
                     break;
                 case KeyEvent.KEYCODE_DPAD_DOWN:
-                    tileFocus = -1; clickSound();
+                    if (row < 1) { tileFocus += 2; lastTile = tileFocus; clickSound(); }
+                    else { tileFocus = -1; clickSound(); }
                     break;
                 default:
                     break;
@@ -895,7 +912,7 @@ final class DashboardView extends View {
         // Dock focus: UP moves up onto the feature tiles, LEFT/RIGHT slide smoothly along Dock
         switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_UP: {
-                tileFocus = focus < 4 ? 0 : 1;
+                tileFocus = focus < 4 ? 2 : 3;
                 lastTile = tileFocus;
                 clickSound(); wake(); return true;
             }
@@ -916,7 +933,7 @@ final class DashboardView extends View {
 
     private void openTile(int idx) {
         if (bridge == null) return;
-        int[] pages = {DiagnosticPanel.PATHS, DiagnosticPanel.QUICK};
+        int[] pages = {DiagnosticPanel.PATHS, DiagnosticPanel.QUICK, DiagnosticPanel.HEALTH, DiagnosticPanel.CRASHES};
         int i = Math.max(0, Math.min(pages.length - 1, idx));
         lastTile = i;
         bridge.openDiagnosticsPage(pages[i], basicLevel() || "eco".equals(state.get("perf_mode", "balanced")));

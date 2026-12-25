@@ -190,8 +190,8 @@ final class Params {
         {
             // 三级功能细化为「安全与诊断」下的多个二级入口（每个入口直接打开一个聚焦的三级页面）
             act("diag_overview", "", ""),
-            act("diag_paths", "", ""),
             act("diag_quick", "", ""),
+            act("diag_paths", "", ""),
             act("diag_debloat", "", ""),
             act("diag_profile", "", ""),
             act("diag_health", "", ""),
@@ -199,7 +199,6 @@ final class Params {
             act("diag_usage", "", ""),
             act("emergency_recovery", "紧急恢复（只读+快照恢复）", "立即停止自动清理、进入只读并恢复最近可恢复快照，需二次确认"),
             act("exit_read_only", "退出只读并恢复监控", "手动确认退出只读模式；自动清理总开关保持关闭由你决定"),
-            act("open_hud_toggle", "开关应用内极简 HUD", "不抢焦点、不拦截按键的本应用浮层；也可在诊断页切换"),
             info("info_core_protect", "内置核心保护名单", "自身、Shizuku、系统核心、当前前台与当前屏保永不清理", "始终保护"),
             act("whitelist", "自定义保护名单", "勾选永不参与清理与大户定位的应用（默认含 Aerial、AirPlay 等）"),
             act("report", "生成并查看运行报告", "包含硬件分档、权限自检、实时指标、内存排行与引擎日志"),
@@ -212,6 +211,7 @@ final class Params {
         java.util.List<Spec> safety = new java.util.ArrayList<>();
         for (Spec s : raw[5]) safety.add(s);
         for (FeatureFlags.Flag f : FeatureFlags.ALL) {
+            if (FeatureFlags.HUD.equals(f.key)) continue; // 顶部 HUD 浮层已移除，不再作为设置项暴露
             safety.add(abool(f.key, f.zh, f.descZh, f.descZh + "（" + f.descEn + "）", f.def));
         }
         Spec[] merged = new Spec[safety.size()];
@@ -226,7 +226,7 @@ final class Params {
             if ("diagnostics".equals(key)) {
                 category[i] = act("diagnostics", context.getString(R.string.diag_title), context.getString(R.string.diag_subtitle));
             } else if ("diag_overview".equals(key)) {
-                category[i] = act(key, context.getString(R.string.diag_title), context.getString(R.string.diag_l2_overview_sub));
+                category[i] = act(key, context.getString(R.string.diag_l2_overview_title), context.getString(R.string.diag_l2_overview_sub));
             } else if ("diag_paths".equals(key)) {
                 category[i] = act(key, context.getString(R.string.diag_l2_paths_title), context.getString(R.string.diag_l2_paths_sub));
             } else if ("diag_quick".equals(key)) {

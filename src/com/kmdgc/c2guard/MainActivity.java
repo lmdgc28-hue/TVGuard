@@ -2,7 +2,6 @@ package com.kmdgc.c2guard;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.pm.PackageManager;
 import android.content.Intent;
 import android.net.Uri;
@@ -30,7 +29,7 @@ public class MainActivity extends Activity {
     private String pendingBtCommand = null;
     private DiagnosticPanel diagnostics;
     private FrameLayout hudLayer;
-    private MinimalHud hud;    private boolean pendingDiagnosticExport, exportInProgress, resumed;
+    private boolean pendingDiagnosticExport, exportInProgress, resumed;
     private static final int REQ_DIAGNOSTIC_EXPORT = 43;
 
     @Override public void onCreate(Bundle savedInstanceState) {
@@ -73,8 +72,8 @@ public class MainActivity extends Activity {
         hudLayer.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         contentRoot.addView(hudLayer, new FrameLayout.LayoutParams(-1, -1));
         setContentView(contentRoot);
-        hud = new MinimalHud(this);
-        hud.setShown(FeatureFlags.get(this, FeatureFlags.HUD));
+        // 顶部 Avail 浮层已按用户要求移除：启动时强制关闭 HUD 开关，不再创建浮层视图
+        if (FeatureFlags.get(this, FeatureFlags.HUD)) FeatureFlags.set(this, FeatureFlags.HUD, false);
         GuardService.start(this);
         if (savedInstanceState == null) view.post(this::openStartupTarget);
     }
@@ -160,14 +159,12 @@ public class MainActivity extends Activity {
     }
 
     void toggleMinimalHud() {
-        boolean next = !FeatureFlags.get(this, FeatureFlags.HUD);
-        setHudShown(next);
-        Toast.makeText(this, getString(next ? R.string.diag_hud_on_msg : R.string.diag_hud_off_msg), Toast.LENGTH_SHORT).show();
+        FeatureFlags.set(this, FeatureFlags.HUD, false);
     }
 
     void setHudShown(boolean on) {
-        FeatureFlags.set(this, FeatureFlags.HUD, on);
-        if (hud != null) hud.setShown(on);
+        // 顶部浮层已移除：无论开关请求如何都保持关闭，避免再出现遮挡标题的 Avail 条
+        FeatureFlags.set(this, FeatureFlags.HUD, false);
     }
 
     private void startExport(final Uri uri) {
@@ -193,12 +190,10 @@ public class MainActivity extends Activity {
                     Toast.makeText(this, R.string.diag_save_failed, Toast.LENGTH_LONG).show();
                     return;
                 }
-                new AlertDialog.Builder(this)
-                        .setTitle(R.string.diag_export_done_title)
-                        .setMessage(getString(R.string.diag_export_done_msg, outcome.pathHint))
-                        .setPositiveButton(R.string.diag_share, (d, w) -> shareExport(outcome))
-                        .setNegativeButton(R.string.diag_close, null)
-                        .show();
+                IosDialog.show(this, getString(R.string.diag_export_done_title),
+                        getString(R.string.diag_export_done_msg, outcome.pathHint), null,
+                        getString(R.string.diag_share), getString(R.string.diag_close),
+                        () -> shareExport(outcome), null);
             });
         }, "diagnostic-export").start();
     }
@@ -260,7 +255,6 @@ public class MainActivity extends Activity {
         resumed = true;
         if (repository != null) repository.start();
         if (diagnostics != null) diagnostics.resume();
-        if (hud != null) hud.setShown(FeatureFlags.get(this, FeatureFlags.HUD));
         view.startAnimation();
     }
 
@@ -284,7 +278,6 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (diagnostics != null) diagnostics.dismiss();
-        if (hud != null) { hud.dispose(); hud = null; }
         if (repository != null) { repository.release(); repository = null; }
         if (view != null) { view.release(); view = null; }
         Wallpapers.trimMemory();

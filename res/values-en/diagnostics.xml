@@ -61,7 +61,7 @@
     <string name="diag_usage">App usage</string>
     <string name="diag_usage_flag">App usage overview</string>
     <string name="diag_usage_desc">View available usage statistics locally when requested</string>
-    <string name="diag_usage_disabled">App usage overview is off. Enable it in local settings.</string>
+    <string name="diag_usage_disabled">App usage overview is off. Enable it below; data is read on this device only and can be turned off anytime.</string>
     <string name="diag_usage_unavailable">Usage statistics are unavailable.</string>
     <string name="diag_usage_loading">Loading usage statistics…</string>
     <string name="diag_usage_note">Only third-party apps with records are shown. Review suggestions in context.</string>
@@ -272,4 +272,42 @@ Verdict: %6$s</string>
     <string name="diag_sec_debloat">Debloat &amp; safety gates</string>
     <string name="diag_sec_usage">Usage records</string>
     <string name="diag_scan_idle">Not probed yet · press the button below</string>
+
+    <string name="diag_nav_overview">Overview</string>
+    <string name="diag_nav_quick">Checkup</string>
+    <string name="diag_nav_paths">Dual path</string>
+    <string name="diag_nav_debloat">Debloat</string>
+    <string name="diag_nav_profile">Profiles</string>
+    <string name="diag_nav_health">Health</string>
+    <string name="diag_nav_crashes">Crashes</string>
+    <string name="diag_nav_usage">Usage</string>
+    <string name="diag_op_status">Refresh status</string>
+    <string name="diag_op_load">Load data</string>
+    <string name="diag_op_save">Save list</string>
+    <string name="diag_op_apply">Apply setting</string>
+    <string name="diag_op_disable">Disable app</string>
+    <string name="diag_op_restore">Restore snapshot</string>
+    <string name="diag_op_scan">Scan</string>
+    <string name="diag_op_test">Self-test</string>
+    <string name="diag_op_loading_fmt">Running: %1$s…</string>
+    <string name="diag_op_done_fmt">Done: %1$s</string>
+    <string name="diag_op_failed_fmt">Failed: %1$s (%2$s)</string>
+    <string name="diag_error_class_fmt">Error class: %1$s</string>
+    <string name="diag_empty_audit">No audit records</string>
+    <string name="diag_empty_syslog">No key system log lines</string>
+    <string name="diag_empty_profiles">No app profile data</string>
+    <string name="diag_empty_storage">No storage details</string>
+    <string name="diag_empty_crashes">No crash records</string>
+    <string name="diag_empty_usage">No app usage records</string>
+    <string name="diag_copied_id">Event ID copied</string>
+    <string name="diag_debloat_disable_entry">Disable this app (confirm)</string>
+
+    <string name="diag_transport_fmt">Transport: %1$s</string>
+    <string name="diag_empty_debloat">No apps to review (enable debloat review and scan again)</string>
+
+    <string name="diag_l2_overview_title">Diagnostics overview</string>
+    <string name="diag_syslog_note">Note: key system logcat lines (FATAL / ANR / LMK / 2 minutes after clean) are attributed here and kept separate from TVGuard crash records.</string>
+
+    <string name="diag_usage_enable">Enable app usage (on-device only)</string>
+    <string name="diag_usage_disable">Disable app usage</string>
 </resources>

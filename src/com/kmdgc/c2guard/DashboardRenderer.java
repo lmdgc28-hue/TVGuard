@@ -32,20 +32,21 @@ final class DashboardRenderer {
     static final float[] CARD_XS = {64f, 357f, 650f, 943f};
     static final float CARD_W = 273f, CARD_T = 100f, CARD_H = 164f;
 
-    // 底部 2 个「面板卡片」：承接趋势长条压缩到 2/3 后空出的 1/3 区域，把多项状态合并进一个格子，遥控器 OK 直接打开对应诊断页
-    static final int FEATURE_COUNT = 2;
-    static final float FEAT_T = 458f, FEAT_H = 116f, FEAT_W = 564f;
+    // 底部 2×2 功能入口卡片：承接趋势长条缩短后空出的区域，遥控器方向键切换、OK 直接打开对应诊断页
+    static final int FEATURE_COUNT = 4;
+    static final float FEAT_T = 430f, FEAT_H = 68f, FEAT_W = 564f;
     static final float[] FEAT_XS = {64f, 652f};
-    static final String[] FEAT_TITLES = {"双路径与安全", "清理与体检"};
-    static final int[] FEAT_GLYPHS = {Icons.SHIELD, Icons.CLEAN};
-    private final String[] featValues = {"ADB L1 完整 · Root 开", "可清 0M · 0 个"};
-    private final String[] featSubs = {"只读关 · 熔断 0 · 恢复快照 0", "24h 体检 0 次 · 系统日志归因"};
+    static final float[] FEAT_YS = {430f, 506f};
+    static final String[] FEAT_TITLES = {"双路径与安全", "清理与体检", "健康与网络", "崩溃与用量"};
+    static final int[] FEAT_GLYPHS = {Icons.SHIELD, Icons.CLEAN, Icons.GAUGE, Icons.DOC};
+    private final String[] featValues = {"L1 完整 · Root 开", "可清 0M · 0 个", "健康与网络", "记录与导出"};
+    private final String[] featSubs = {"只读关 · 熔断 0 · 恢复快照 0", "24h 体检 0 次 · 系统日志归因", "网络 · DNS · 热检查 · AFR", "崩溃记录 · 应用用量 · 导出"};
     void setFeatureData(String[] values, String[] subs) {
         if (values != null) for (int i = 0; i < FEATURE_COUNT && i < values.length; i++) if (values[i] != null && !values[i].isEmpty()) featValues[i] = values[i];
         if (subs != null) for (int i = 0; i < FEATURE_COUNT && i < subs.length; i++) if (subs[i] != null && !subs[i].isEmpty()) featSubs[i] = subs[i];
     }
-    // 中间趋势长条：原始 288px 高压缩到 162px（±2/3），底部 458..574 的 1/3 区域交给两张功能卡
-    static final float TREND_TOP = 286f, TREND_BOT = 448f;
+    // 中间趋势长条：原始 288px 高压缩到 134px，下方 430..574 整块区域交给 2×2 四张功能入口卡
+    static final float TREND_TOP = 286f, TREND_BOT = 420f;
 
     void draw(CanvasKit k, Canvas c, ScreenModel m, boolean detail, float enterElapsed, float enterSpan, float ambientTime,
               boolean ambientFull, float ringAnim, float stackAnim, float detailAnim, float autoToggleAnim,
@@ -68,28 +69,28 @@ final class DashboardRenderer {
 
     private void drawFeatureCards(CanvasKit k, Canvas c, Palette pal, boolean overlayOpen, int featFocus,
                                   float featFocusAnim, float[] featPressAnim) {
-        float t = FEAT_T, h = FEAT_H, w = FEAT_W;
-        float rad = pal.glass ? 26f : 16f;
+        float h = FEAT_H, w = FEAT_W;
+        float rad = pal.glass ? 22f : 16f;
         for (int i = 0; i < FEATURE_COUNT; i++) {
-            float x = FEAT_XS[i];
+            float x = FEAT_XS[i % 2], t = FEAT_YS[i / 2];
             k.card(c, x, t, x + w, t + h, rad);
             boolean foc = featFocus == i && !overlayOpen;
             float fa = foc ? Colors.clamp01(featFocusAnim) : 0f;
             float press = featPressAnim != null ? Colors.clamp01(featPressAnim[i]) : 0f;
             if (press > 0.01f) {
-                k.round(c, x + 4f, t + 4f, x + w - 4f, t + h - 4f, rad - 2f, Colors.withAlpha(pal.accent, (int) (30 * press)));
+                k.round(c, x + 3f, t + 3f, x + w - 3f, t + h - 3f, rad - 2f, Colors.withAlpha(pal.accent, (int) (30 * press)));
             }
-            // 柔蓝圆角图标底 + 细线图标（大卡：48px 图标底，上下留白均衡）
-            k.round(c, x + 24f, t + 34f, x + 72f, t + 82f, 16f,
+            // 圆角图标底 + 细线图标；68px 横向条：标题 + 状态值同一行，说明在第二行
+            k.round(c, x + 22f, t + 15f, x + 60f, t + 53f, 12f,
                     pal.glass ? Colors.withAlpha(pal.accent, 38) : Colors.blend(pal.card, pal.accent, 0.14f));
-            Icons.glyph(k, c, FEAT_GLYPHS[i], x + 48f, t + 58f, 8.4f, pal.accent);
-            k.txtBoxL(c, FEAT_TITLES[i], x + 88f, t + 43f, 340f, 14.5f, pal.label2, 2);
-            k.txtBoxL(c, featValues[i], x + 88f, t + 72f, 420f, 22f, pal.label, 4);
-            k.txtBoxL(c, featSubs[i], x + 90f, t + 97f, 440f, 12.5f, pal.label2, 1);
-            k.txtBoxR(c, "›", x + w - 26f, t + 66f, 30f, 30f, pal.accent, 2);
+            Icons.glyph(k, c, FEAT_GLYPHS[i], x + 41f, t + 34f, 7.2f, pal.accent);
+            k.txtBoxL(c, FEAT_TITLES[i], x + 72f, t + 29f, 210f, 14.5f, pal.label, 4);
+            k.txtBoxR(c, featValues[i], x + w - 44f, t + 29f, 228f, 12.5f, pal.accent, 4);
+            k.txtBoxL(c, featSubs[i], x + 72f, t + 51f, w - 98f, 11.5f, pal.label2, 1);
+            k.txtBoxR(c, "›", x + w - 20f, t + 39f, 24f, 24f, pal.accent, 2);
             if (fa > 0.01f) {
-                k.strokeRound(c, x - 6f, t - 6f, x + w + 6f, t + h + 6f, rad + 6f, Colors.withAlpha(pal.accent, (int) (55 * fa)), 8f);
-                k.strokeRound(c, x - 5f, t - 5f, x + w + 5f, t + h + 5f, rad + 5f, Colors.withAlpha(pal.accent, (int) (255 * fa)), 3.2f);
+                k.strokeRound(c, x - 5f, t - 5f, x + w + 5f, t + h + 5f, rad + 5f, Colors.withAlpha(pal.accent, (int) (55 * fa)), 7f);
+                k.strokeRound(c, x - 4f, t - 4f, x + w + 4f, t + h + 4f, rad + 4f, Colors.withAlpha(pal.accent, (int) (255 * fa)), 3f);
             }
         }
     }
@@ -179,9 +180,9 @@ final class DashboardRenderer {
     private static final float SEG_L = 86f, SEG_T = TREND_TOP + 8f, SEG_R = 232f, SEG_B = TREND_TOP + 40f;
     private static final float ROW_BASE = TREND_TOP + 30f;
     private static final float PLOT_L = 96f, PLOT_R = 1184f;
-    private static final float TRACK_A_T = TREND_TOP + 48f, TRACK_A_B = TREND_TOP + 82f;
-    private static final float TRACK_D_T = TREND_TOP + 88f, TRACK_D_B = TREND_TOP + 122f;
-    private static final float FOOT_BASE = TREND_TOP + 148f;
+    private static final float TRACK_A_T = TREND_TOP + 46f, TRACK_A_B = TREND_TOP + 70f;
+    private static final float TRACK_D_T = TREND_TOP + 76f, TRACK_D_B = TREND_TOP + 100f;
+    private static final float FOOT_BASE = TREND_TOP + 124f;
 
     private void drawTrendBlock(CanvasKit k, Canvas c, ScreenModel m, Palette pal, float detailAnim,
                                 boolean segFocused, float segFocusAnim, boolean overlayOpen,
@@ -205,13 +206,13 @@ final class DashboardRenderer {
         }
 
         if (featFocused) {
-            k.txtBoxL(c, "OK 打开对应诊断页  ·  左右切换卡片  ·  上键回分段  ·  下键回 Dock", 252f, ROW_BASE, 580f, 12.5f, pal.accent, 2);
+            k.txtBoxL(c, "OK 打开对应页面  ·  方向键切换入口  ·  上键回分段  ·  下键回 Dock", 252f, ROW_BASE, 600f, 12.5f, pal.accent, 2);
         } else if (customBtnFoc) {
             k.txtBoxL(c, "按 OK 打开卡片自定义（更换 / 添加指标卡）", 252f, ROW_BASE, 520f, 12.5f, pal.label2, 1);
         } else if (topCardZone) {
             k.txtBoxL(c, "OK 自定义更换此卡 · 右键到「自定义卡片」钮 · 下键回分段", 252f, ROW_BASE, 540f, 12f, pal.label2, 1);
         } else if (sf >= 0.5f && !overlayOpen) {
-            k.txtBoxL(c, "左右键切换视图  ·  上键去自定义卡片  ·  下键去底部卡片", 252f, ROW_BASE, 560f, 12f, pal.accent, 2);
+            k.txtBoxL(c, "左右键切换视图  ·  上键去自定义卡片  ·  下键去功能入口", 252f, ROW_BASE, 560f, 12f, pal.accent, 2);
         } else if (!overlayOpen) {
             k.txtBoxL(c, m.trendMeta, 252f, ROW_BASE, 540f, 12.5f, pal.label2, 1);
         }

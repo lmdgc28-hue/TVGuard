@@ -901,13 +901,6 @@ final class SettingsState {
                     case "exit_read_only":
                         h.openConfirm(4, "退出只读并恢复监控？", "退出只读模式并解除暂停；自动清理总开关保持关闭，由你决定是否重新开启", "exit_read_only", 0);
                         break;
-                    case "open_hud_toggle": {
-                        boolean hudOn = FeatureFlags.get(h.context(), FeatureFlags.HUD);
-                        FeatureFlags.set(h.context(), FeatureFlags.HUD, !hudOn);
-                        h.snack(!hudOn ? "应用内极简 HUD 已开启（返回主页后右上角显示）" : "应用内极简 HUD 已关闭");
-                        h.changedLocal();
-                        break;
-                    }
                     case "settings_search": h.openSettingsSearch(); break;
                     case "glass_wallpaper":
                         openWallpaperGallery(h);

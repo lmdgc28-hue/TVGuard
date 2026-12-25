@@ -173,6 +173,9 @@ final class SettingsRenderer {
         if (key.contains("EMERG")) return pal.orange;
         if (key.equals("whitelist") || key.equals("info_core_protect") || key.equals("AUTO_CACHE_CLEAN")) return pal.green;
         if (key.equals("PERF_MODE") || key.equals("anim_speed") || key.equals("anim_level")) return pal.orange;
+        if (key.startsWith("diag_quick") || key.equals("diag_health")) return pal.green;
+        if (key.startsWith("diag_debloat") || key.startsWith("diag_crashes")) return pal.orange;
+        if (key.startsWith("diag_")) return pal.accent;
         if (key.startsWith("BT_") || key.equals("bt_connect") || key.equals("theme_style") || key.equals("appearance_mode") || key.equals("report") || key.equals("glass_wallpaper")) return pal.accent;
         return (cat == 0 || cat == 3) ? pal.accent : 0xFF8E8E93;
     }
@@ -203,6 +206,14 @@ final class SettingsRenderer {
             case "refresh": return Icons.REFRESH;
             case "restart_guard": return Icons.PAUSE;
             case "frame_pref": return Icons.SLIDERS;
+            case "diag_overview": return Icons.GAUGE;
+            case "diag_paths": return Icons.SHIELD;
+            case "diag_quick": return Icons.CLEAN;
+            case "diag_debloat": return Icons.SLIDERS;
+            case "diag_profile": return Icons.CHIP;
+            case "diag_health": return Icons.SPEED;
+            case "diag_crashes": return Icons.DOC;
+            case "diag_usage": return Icons.CLOCK;
             default:
                 if (p.type == Params.T_INFO) return Icons.DOC;
                 return Params.CAT_GLYPH[cat];

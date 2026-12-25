@@ -1,6 +1,5 @@
 package com.kmdgc.c2guard;
 
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -11,6 +10,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -80,6 +80,15 @@ final class DiagnosticPanel {
     private final Sparkline[] charts = new Sparkline[4];
     private final Set<String> collapsed = new HashSet<>();
 
+    private static final int[] NAV_PAGES = {OVERVIEW, QUICK, PATHS, DEBLOAT, PROFILE, HEALTH, CRASHES, USAGE};
+    private static final int[] NAV_LABELS = {
+            R.string.diag_nav_overview, R.string.diag_nav_quick, R.string.diag_nav_paths, R.string.diag_nav_debloat,
+            R.string.diag_nav_profile, R.string.diag_nav_health, R.string.diag_nav_crashes, R.string.diag_nav_usage
+    };
+    private static final int BANNER_INFO = 0, BANNER_LOADING = 1, BANNER_SUCCESS = 2, BANNER_ERROR = 3;
+    private int bannerMode = BANNER_INFO, opSeq = 0;
+    private long bannerHoldUntil = 0L;
+
     private LinearLayout root, nav, content, groups, usageArea;
     private ScrollView scroll;
     private TextView headerTitle;
@@ -128,7 +137,7 @@ final class DiagnosticPanel {
         header.addView(button(R.string.diag_close, v -> dialog.dismiss()));
         root.addView(header);
         nav = column();
-        root.addView(nav, new LinearLayout.LayoutParams(-1, 0));
+        root.addView(nav, new LinearLayout.LayoutParams(-1, -2));
         statusBanner = label(pageBanner(page), DesignTokens.SMALL_SP, theme.accent);
         statusBanner.setTag("statusBanner");
         statusBanner.setPadding(dp(DesignTokens.MD), dp(DesignTokens.SM), dp(DesignTokens.MD), dp(DesignTokens.SM));
@@ -136,6 +145,7 @@ final class DiagnosticPanel {
         LinearLayout.LayoutParams blp2 = new LinearLayout.LayoutParams(-1, -2);
         blp2.setMargins(0, 0, 0, dp(DesignTokens.SM));
         root.addView(statusBanner, blp2);
+        renderNav();
         scroll = new FocusFollowScrollView(activity, this);
         scroll.setFillViewport(false);
         scroll.setSmoothScrollingEnabled(false);
@@ -198,6 +208,7 @@ final class DiagnosticPanel {
 
     private void go(int next) {
         if (page == INTRO) completeIntro();
+        bannerMode = BANNER_INFO; bannerHoldUntil = 0L;
         stopSampling(); page = next; query = ""; renderPage(); scheduleSample(0);
         postFocusContentFirst();
     }
@@ -237,9 +248,12 @@ final class DiagnosticPanel {
         if (scroll != null) scroll.setVisibility(View.VISIBLE);
         theme = DiagTheme.resolve(activity);
         statusBanner.setVisibility(page == INTRO ? View.GONE : View.VISIBLE);
-        if (statusBanner != null) statusBanner.setText(pageBanner(page));
+        if (statusBanner != null && (bannerMode == BANNER_INFO || System.currentTimeMillis() > bannerHoldUntil)) {
+            setBannerStyled(activity.getString(pageBanner(page)), BANNER_INFO, 0L);
+        }
         if (headerTitle != null) headerTitle.setText(pageTitle(page));
-        nav.removeAllViews(); nav.setVisibility(View.GONE); content.removeAllViews();
+        content.removeAllViews();
+        renderNav();
         if (scroll != null) scroll.scrollTo(0, 0);
         resetPageRefs();
         glowEnabled = FeatureFlags.get(activity, FeatureFlags.FOCUS_GLOW);
@@ -259,7 +273,7 @@ final class DiagnosticPanel {
 
     private int pageTitle(int p) {
         switch (p) {
-            case OVERVIEW: return R.string.diag_title;
+            case OVERVIEW: return R.string.diag_l2_overview_title;
             case QUICK: return R.string.diag_l2_quick_title;
             case PATHS: return R.string.diag_l2_paths_title;
             case DEBLOAT: return R.string.diag_l2_debloat_title;
@@ -283,6 +297,72 @@ final class DiagnosticPanel {
             case USAGE: return R.string.diag_l2_usage_sub;
             default: return R.string.diag_overview_hint;
         }
+    }
+
+    /** 二级导航胶囊条：所有 8 个诊断页面共用同一入口与高亮态，设置中心 / 主页卡片 / 面板内切换完全一致。 */
+    private void renderNav() {
+        if (nav == null) return;
+        nav.removeAllViews();
+        boolean show = page == OVERVIEW || page == QUICK || page == PATHS || page == DEBLOAT
+                || page == PROFILE || page == HEALTH || page == CRASHES || page == USAGE;
+        nav.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) return;
+        LinearLayout r = row();
+        r.setPadding(0, dp(1), 0, dp(4));
+        for (int i = 0; i < NAV_PAGES.length; i++) {
+            final int p = NAV_PAGES[i];
+            boolean selected = p == page;
+            Button chip = navChip(activity.getString(NAV_LABELS[i]), selected, v -> {
+                if (page == p) return;
+                go(p);
+                content.post(() -> postFocusByTag("nav_" + p));
+            });
+            chip.setTag("nav_" + p);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.setMargins(dp(3), dp(2), dp(3), dp(2));
+            r.addView(chip, lp);
+        }
+        nav.addView(r);
+    }
+
+    private Button navChip(String text, boolean selected, View.OnClickListener listener) {
+        Button b = new Button(activity);
+        b.setText(text);
+        b.setTextSize(14f);
+        b.setAllCaps(false);
+        b.setFocusable(true);
+        b.setClickable(true);
+        b.setMinHeight(dp(42));
+        if (android.os.Build.VERSION.SDK_INT >= 26) b.setDefaultFocusHighlightEnabled(false);
+        b.setPadding(dp(6), dp(DesignTokens.SM), dp(6), dp(DesignTokens.SM));
+        b.setStateListAnimator(null);
+        final Drawable normalBg = selected ? selectedDrawable() : idleButtonBg();
+        final int normalText = selected ? theme.accent : theme.text;
+        b.setTextColor(new android.content.res.ColorStateList(new int[][]{
+                new int[]{android.R.attr.state_focused},
+                new int[]{android.R.attr.state_pressed},
+                new int[]{}
+        }, new int[]{0xFFFFFFFF, 0xFFFFFFFF, normalText}));
+        if (selected) b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setBackground(normalBg);
+        b.setOnFocusChangeListener((v, focus) -> {
+            v.setBackground(focus ? focusDrawable() : normalBg);
+            if (focus) scrollIntoView(v);
+        });
+        b.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) scaleButton(v, DesignTokens.PRESS_SCALE);
+            else if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) scaleButton(v, 1f);
+            return false;
+        });
+        b.setOnKeyListener((v, key, e) -> {
+            if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                if (e.getAction() == KeyEvent.ACTION_DOWN) scaleButton(v, DesignTokens.PRESS_SCALE);
+                else if (e.getAction() == KeyEvent.ACTION_UP) scaleButton(v, 1f);
+            }
+            return false;
+        });
+        b.setOnClickListener(listener);
+        return b;
     }
 
     private void resetPageRefs() {
@@ -331,12 +411,12 @@ final class DiagnosticPanel {
         LinearLayout secQuick = sectionCard(R.string.diag_overview_quick_title);
         cardRow(secQuick,
                 button(R.string.diag_checkup, v -> runRemote("panel_do_checkup", "action.json", obj -> { showActionToast(obj); requestStatusRefresh(null); })),
-                button(R.string.diag_clean_a, v -> confirm("Stage A", cleanConfirmText(false), activity.getString(R.string.diag_confirm),
+                button(R.string.diag_clean_a, v -> confirm(activity.getString(R.string.diag_clean_a), cleanConfirmText(false), activity.getString(R.string.diag_confirm),
                         () -> runRemote("panel_clean_a", "action.json", obj -> { showActionToast(obj); requestStatusRefresh(null); refreshCleanLabels(obj); }))));
         cardRow(secQuick,
-                button(R.string.diag_clean_ab, v -> confirm("Stage A+B", cleanConfirmText(true), activity.getString(R.string.diag_confirm),
+                button(R.string.diag_clean_ab, v -> confirm(activity.getString(R.string.diag_clean_ab), cleanConfirmText(true), activity.getString(R.string.diag_confirm),
                         () -> runRemote("panel_clean_ab", "action.json", obj -> { showActionToast(obj); requestStatusRefresh(null); refreshCleanLabels(obj); }))),
-                button(R.string.diag_stage_c, v -> confirm("Stage C", activity.getString(R.string.diag_ff_high_risk_confirm, activity.getString(R.string.diag_stage_c)),
+                button(R.string.diag_stage_c, v -> confirm(activity.getString(R.string.diag_stage_c), activity.getString(R.string.diag_ff_high_risk_confirm, activity.getString(R.string.diag_stage_c)),
                         activity.getString(R.string.diag_confirm), () -> runRemote("panel_do_stage_c", "action.json", obj -> { showActionToast(obj); requestStatusRefresh(null); refreshCleanLabels(obj); }))));
         cardRow(secQuick,
                 button(R.string.diag_export_private, v -> activity.exportDiagnosticsToPrivate()),
@@ -382,7 +462,7 @@ final class DiagnosticPanel {
         content.addView(secStatus, slp2);
 
         updateMetrics();
-        requestStatusRefresh(null);
+        requestStatusRefresh(json -> refreshCleanLabels(json));
         refreshCleanLabels(null);
     }
 
@@ -442,6 +522,15 @@ final class DiagnosticPanel {
         v.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, 12, 1));
     }
 
+    /** 统一空状态卡片：居中浅底提示（暂无记录 / 尚未扫描 / 未启用），不再是一行裸文本。 */
+    private TextView emptyCard(int textRes) {
+        TextView v = label(textRes, DesignTokens.SMALL_SP, theme.text2);
+        v.setGravity(Gravity.CENTER);
+        v.setPadding(dp(12), dp(16), dp(12), dp(16));
+        v.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, 12, 1));
+        return v;
+    }
+
     private void inCard(LinearLayout card, View v, int topDp, int botDp) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(topDp), 0, dp(botDp));
@@ -497,21 +586,17 @@ final class DiagnosticPanel {
         }
         LinearLayout secAct = sectionCard(R.string.diag_overview_quick_title);
         cardRow(secAct, button(R.string.diag_checkup, v -> runRemote("panel_do_checkup", "action.json", obj -> { showActionToast(obj); requestStatusRefresh(null); })),
-                button(R.string.diag_clean_a, v -> confirm("Stage A", cleanConfirmText(false), activity.getString(R.string.diag_confirm),
+                button(R.string.diag_clean_a, v -> confirm(activity.getString(R.string.diag_clean_a), cleanConfirmText(false), activity.getString(R.string.diag_confirm),
                         () -> runRemote("panel_clean_a", "action.json", obj -> { showActionToast(obj); requestStatusRefresh(null); refreshCleanLabels(obj); }))));
-        cardRow(secAct, button(R.string.diag_clean_ab, v -> confirm("Stage A+B", cleanConfirmText(true), activity.getString(R.string.diag_confirm),
+        cardRow(secAct, button(R.string.diag_clean_ab, v -> confirm(activity.getString(R.string.diag_clean_ab), cleanConfirmText(true), activity.getString(R.string.diag_confirm),
                         () -> runRemote("panel_clean_ab", "action.json", obj -> { showActionToast(obj); requestStatusRefresh(null); refreshCleanLabels(obj); }))),
-                button(R.string.diag_stage_c, v -> confirm("Stage C", activity.getString(R.string.diag_ff_high_risk_confirm, activity.getString(R.string.diag_stage_c)),
+                button(R.string.diag_stage_c, v -> confirm(activity.getString(R.string.diag_stage_c), activity.getString(R.string.diag_ff_high_risk_confirm, activity.getString(R.string.diag_stage_c)),
                         activity.getString(R.string.diag_confirm), () -> runRemote("panel_do_stage_c", "action.json", obj -> {
                             if (!FeatureFlags.get(activity, FeatureFlags.STAGE_C_TRIM)) toast(R.string.diag_quick_flags_off);
                             showActionToast(obj); requestStatusRefresh(null);
                         }))));
         cardRow(secAct, button(R.string.diag_selftest, v -> runRemote("panel_do_selftest", "action.json", obj -> { showActionToast(obj); requestStatusRefresh(null); })),
-                button(R.string.diag_hud_toggle, v -> {
-                    boolean on = !FeatureFlags.get(activity, FeatureFlags.HUD);
-                    activity.setHudShown(on);
-                    toast(on ? R.string.diag_hud_on_msg : R.string.diag_hud_off_msg);
-                }));
+                button(R.string.diag_export_private, v -> activity.exportDiagnosticsToPrivate()));
         cardRow(secAct, button(R.string.diag_open_emergency, v -> confirmEmergency()),
                 button(R.string.diag_exit_read_only, v -> confirmExitReadOnly()));
         inCard(content, secAct, 4, 12);
@@ -680,7 +765,7 @@ final class DiagnosticPanel {
             capsBox.setText(activity.getString(R.string.diag_level_caps_fmt, s.optString("level"), s.optInt("uid"),
                     yesNo(s.optBoolean("am")), yesNo(s.optBoolean("pm")), yesNo(s.optBoolean("dumpsys")),
                     yesNo(s.optBoolean("ping")), yesNo(s.optBoolean("logcat")), yesNo(s.optBoolean("settings")),
-                    s.optString("detail") + " | transport=" + s.optString("transport")));
+                    s.optString("detail") + " | " + activity.getString(R.string.diag_transport_fmt, s.optString("transport"))));
         }
         if (gateSummaryBox != null) {
             gateSummaryBox.setText(activity.getString(R.string.diag_gate_summary_fmt, s.optInt("circuitOpen", 0), s.optInt("restorableCount", 0)));
@@ -711,7 +796,7 @@ final class DiagnosticPanel {
                             e.optString("errorClass"), e.optInt("exitCode"), e.optString("cmd"), e.optString("backend")));
                 }
             }
-            auditBox.setText(ab.length() == 0 ? activity.getString(R.string.diag_empty) : ab.toString());
+            auditBox.setText(ab.length() == 0 ? activity.getString(R.string.diag_empty_audit) : ab.toString());
         }
     }
 
@@ -809,6 +894,10 @@ final class DiagnosticPanel {
                 if (j != null) list.add(new DebItem(j));
             }
         }
+        if (list.isEmpty()) {
+            inCard(debloatExtra, emptyCard(R.string.diag_empty_debloat), 4, 4);
+            return;
+        }
         ListView lv = buildRowList(list.size(), new RowBinder() {
             @Override public String bind(int position) {
                 DebItem d = list.get(position);
@@ -831,42 +920,38 @@ final class DiagnosticPanel {
     }
 
     private void showDebItemDetail(DebItem d, boolean flagOn) {
-        LinearLayout box = column();
-        box.setPadding(dp(16), dp(8), dp(16), dp(8));
-        box.addView(label(activity.getString(R.string.diag_item_state_fmt, d.label, d.pkg,
+        final String state = activity.getString(R.string.diag_item_state_fmt, d.label, d.pkg,
                 d.gateOk ? activity.getString(R.string.diag_gate_pass) : activity.getString(R.string.diag_gate_block) + ":" + d.gate,
-                d.lastUsed > 0 ? String.valueOf(d.lastUsed) : activity.getString(R.string.diag_never_used)), DesignTokens.BODY_SP, theme.text));
-        AlertDialog.Builder b = new AlertDialog.Builder(activity).setTitle(d.label).setView(box)
-                .setNegativeButton(R.string.diag_cancel, null);
-        if (d.enabled && d.gateOk && flagOn) {
-            b.setPositiveButton(R.string.diag_confirm, (dlg, w) -> confirm(d.pkg,
-                    activity.getString(R.string.diag_debloat_confirm_msg, d.pkg),
-                    activity.getString(R.string.diag_confirm), () -> runRemote("panel_debloat_disable:" + d.pkg, "action.json", o -> {
-                        showActionDialog(o); runRemote("panel_debloat_scan", "debloat.json", this::renderDebloatResults);
-                    })));
-        }
-        AlertDialog dialog = b.create();
-        dialog.setOnShowListener(x -> dialog.getButton(AlertDialog.BUTTON_NEGATIVE).post(() -> dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus()));
-        dialog.show();
+                d.lastUsed > 0 ? String.valueOf(d.lastUsed) : activity.getString(R.string.diag_never_used));
+        boolean canDisable = d.enabled && d.gateOk && flagOn;
+        IosDialog.show(activity, d.label, state, null,
+                canDisable ? activity.getString(R.string.diag_debloat_disable_entry) : null,
+                activity.getString(R.string.diag_cancel),
+                canDisable ? () -> confirm(d.pkg,
+                        activity.getString(R.string.diag_debloat_confirm_msg, d.pkg),
+                        activity.getString(R.string.diag_confirm), () -> runRemote("panel_debloat_disable:" + d.pkg, "action.json", o -> {
+                            showActionDialog(o); runRemote("panel_debloat_scan", "debloat.json", this::renderDebloatResults);
+                        })) : null,
+                null);
     }
 
     private void showDenyEditor() {
         final EditText et = new EditText(activity);
-        et.setSingleLine(false); et.setTextColor(theme.text); et.setTextSize(DesignTokens.BODY_SP);
+        et.setSingleLine(false); et.setMinLines(2);
+        inputBox(et);
         et.setHint(R.string.diag_debloat_deny_hint);
         runRemote("panel_debloat_scan", "debloat.json", obj -> main.post(() -> {
             et.setText(obj.optString("customDeny", "")); et.setSelection(et.getText().length());
         }));
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(R.string.diag_debloat_deny)
-                .setMessage(R.string.diag_debloat_deny_hint).setView(et)
-                .setPositiveButton(R.string.diag_confirm, (d, w) -> {
+        IosDialog.show(activity, activity.getString(R.string.diag_debloat_deny),
+                activity.getString(R.string.diag_debloat_deny_hint), et,
+                activity.getString(R.string.diag_confirm), activity.getString(R.string.diag_cancel),
+                () -> {
                     String b64 = android.util.Base64.encodeToString(et.getText().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8), android.util.Base64.NO_WRAP);
                     runRemote("panel_debloat_deny:" + b64, "action.json", o -> {
                         toast(R.string.diag_debloat_deny_saved); runRemote("panel_debloat_scan", "debloat.json", this::renderDebloatResults);
                     });
-                }).setNegativeButton(R.string.diag_cancel, null).create();
-        dialog.setOnShowListener(x -> dialog.getButton(AlertDialog.BUTTON_NEGATIVE).post(() -> dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus()));
-        dialog.show();
+                }, null, et);
     }
 
     // ---------------- PROFILE & STORAGE ----------------
@@ -913,10 +998,8 @@ final class DiagnosticPanel {
             final JSONArray arr = prof.optJSONArray("items");
             final int n = arr == null ? 0 : arr.length();
             if (!prof.optBoolean("enabled") || n == 0) {
-                TextView idle = label(prof.optString("note", "").equals("feature_flag_off") ? activity.getString(R.string.diag_quick_flags_off) : activity.getString(R.string.diag_empty),
-                        DesignTokens.SMALL_SP, theme.text2);
-                insetify(idle);
-                inCard(profilesArea, idle, 4, 4);
+                inCard(profilesArea, emptyCard(prof.optString("note", "").equals("feature_flag_off")
+                        ? R.string.diag_quick_flags_off : R.string.diag_empty_profiles), 4, 4);
             } else {
                 ListView lv = buildRowList(n, position -> {
                     JSONObject p = arr.optJSONObject(position);
@@ -927,19 +1010,17 @@ final class DiagnosticPanel {
                             p.optString("action"), p.optInt("procs"), p.optInt("fgSvc"), p.optInt("cacheMiB"));
                 }, position -> {
                     JSONObject p = arr.optJSONObject(position);
-                    String pkg = p.optString("pkg");
-                    AlertDialog.Builder b = new AlertDialog.Builder(activity).setTitle(p.optString("label"))
-                            .setMessage(activity.getString(R.string.diag_profile_row_fmt, pkg, p.optString("tags"),
-                                    p.optString("action"), p.optInt("procs"), p.optInt("fgSvc"), p.optInt("cacheMiB")))
-                            .setNegativeButton(R.string.diag_cancel, null);
-                    if (FeatureFlags.get(activity, FeatureFlags.BG_LIMIT_ADVICE)) {
-                        b.setPositiveButton(R.string.diag_bg_limit_action, (d, w) -> confirm(activity.getString(R.string.diag_bg_limit_action),
-                                activity.getString(R.string.diag_bg_limit_confirm, pkg), activity.getString(R.string.diag_confirm),
-                                () -> runRemote("panel_bg_limit:" + pkg, "action.json", o -> showActionDialog(o))));
-                    }
-                    AlertDialog dlg = b.create();
-                    dlg.setOnShowListener(x -> dlg.getButton(AlertDialog.BUTTON_NEGATIVE).post(() -> dlg.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus()));
-                    dlg.show();
+                    final String pkg = p.optString("pkg");
+                    String msg = activity.getString(R.string.diag_profile_row_fmt, pkg, p.optString("tags"),
+                            p.optString("action"), p.optInt("procs"), p.optInt("fgSvc"), p.optInt("cacheMiB"));
+                    boolean canLimit = FeatureFlags.get(activity, FeatureFlags.BG_LIMIT_ADVICE);
+                    IosDialog.show(activity, p.optString("label"), msg, null,
+                            canLimit ? activity.getString(R.string.diag_bg_limit_action) : null,
+                            activity.getString(R.string.diag_cancel),
+                            canLimit ? () -> confirm(activity.getString(R.string.diag_bg_limit_action),
+                                    activity.getString(R.string.diag_bg_limit_confirm, pkg), activity.getString(R.string.diag_confirm),
+                                    () -> runRemote("panel_bg_limit:" + pkg, "action.json", o -> showActionDialog(o))) : null,
+                            null);
                 });
                 profilesArea.addView(lv, new LinearLayout.LayoutParams(-1, dp(300)));
             }
@@ -954,9 +1035,7 @@ final class DiagnosticPanel {
             final JSONArray arr = st.optJSONArray("items");
             final int n = arr == null ? 0 : arr.length();
             if (n == 0) {
-                TextView e = label(R.string.diag_empty, DesignTokens.SMALL_SP, theme.text2);
-                insetify(e);
-                inCard(storageArea, e, 4, 4);
+                inCard(storageArea, emptyCard(R.string.diag_empty_storage), 4, 4);
             } else {
                 ListView lv = buildRowList(n, position -> {
                     JSONObject it = arr.optJSONObject(position);
@@ -1003,7 +1082,7 @@ final class DiagnosticPanel {
 
         LinearLayout secLog = sectionCard(R.string.diag_sec_syslog);
         inCard(secLog, button(R.string.diag_syslog_btn, v -> runRemote("panel_syslogs", "syslogs.json", obj -> renderSyslogs(obj))), 2, 4);
-        syslogLabel = label(R.string.diag_crash_vs_syslog, DesignTokens.SMALL_SP, theme.text2);
+        syslogLabel = label(R.string.diag_syslog_note, DesignTokens.SMALL_SP, theme.text2);
         insetify(syslogLabel);
         inCard(secLog, syslogLabel, 2, 4);
         sysLogsArea = column(); inCard(secLog, sysLogsArea, 2, 2);
@@ -1045,20 +1124,20 @@ final class DiagnosticPanel {
 
     private void showDnsEditor() {
         final EditText et = new EditText(activity);
-        et.setSingleLine(true); et.setTextColor(theme.text); et.setHint(R.string.diag_dns_dialog_hint);
+        et.setSingleLine(true); inputBox(et);
+        et.setHint(R.string.diag_dns_dialog_hint);
         et.setText(R.string.diag_dns_off_value); et.setSelection(et.getText().length());
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(R.string.diag_dns_set_btn)
-                .setMessage(R.string.diag_dns_dialog_hint).setView(et)
-                .setPositiveButton(R.string.diag_confirm, (d, w) -> {
+        IosDialog.show(activity, activity.getString(R.string.diag_dns_set_btn),
+                activity.getString(R.string.diag_dns_dialog_hint), et,
+                activity.getString(R.string.diag_confirm), activity.getString(R.string.diag_cancel),
+                () -> {
                     String v = et.getText().toString().trim();
                     confirm(activity.getString(R.string.diag_dns_set_btn), activity.getString(R.string.diag_dns_confirm_fmt, v),
                             activity.getString(R.string.diag_confirm), () -> {
                                 String b64 = android.util.Base64.encodeToString(v.getBytes(java.nio.charset.StandardCharsets.UTF_8), android.util.Base64.NO_WRAP);
                                 runRemote("panel_dns_set:" + b64, "action.json", o -> { showActionDialog(o); runRemote("panel_network", "network.json", this::renderNetwork); });
                             });
-                }).setNegativeButton(R.string.diag_cancel, null).create();
-        dialog.setOnShowListener(x -> dialog.getButton(AlertDialog.BUTTON_NEGATIVE).post(() -> dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus()));
-        dialog.show();
+                }, null, et);
     }
 
     private void renderSyslogs(JSONObject obj) {
@@ -1068,7 +1147,12 @@ final class DiagnosticPanel {
         sysLogsArea.removeAllViews();
         JSONArray lines = obj.optJSONArray("lines");
         final int n = lines == null ? 0 : lines.length();
-        if (n == 0) { sysLogsArea.addView(label(R.string.diag_empty, DesignTokens.SMALL_SP, theme.text2)); return; }
+        if (n == 0) {
+            LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-1, -2);
+            ep.setMargins(0, dp(4), 0, dp(4));
+            sysLogsArea.addView(emptyCard(R.string.diag_empty_syslog), ep);
+            return;
+        }
         final JSONArray finalLines = lines;
         ListView lv = buildRowList(n, position -> {
             JSONObject l = finalLines.optJSONObject(position);
@@ -1087,14 +1171,14 @@ final class DiagnosticPanel {
     private void showAfrChooser() {
         runRemote("panel_afr", "afr.json", info -> {
             String cur = info.optString("afrMode", "0");
-            LinearLayout box = column(); box.setPadding(dp(20), dp(12), dp(20), dp(12));
-            box.addView(label(R.string.diag_afr_choose, DesignTokens.BODY_SP, theme.text));
-            AlertDialog dlg = new AlertDialog.Builder(activity).setTitle(R.string.diag_afr_set_entry)
-                    .setView(box).setNegativeButton(R.string.diag_cancel, null).create();
+            LinearLayout box = column();
+            box.addView(label(R.string.diag_afr_choose, DesignTokens.SMALL_SP, theme.text2));
+            final Dialog[] holder = new Dialog[1];
+            final Button[] first = new Button[1];
             for (int m = 0; m <= 2; m++) {
                 final int mode = m;
                 Button b = buttonText(activity.getString(R.string.diag_afr_mode_btn_fmt, m), v -> {
-                    dlg.dismiss();
+                    if (holder[0] != null) holder[0].dismiss();
                     confirm(activity.getString(R.string.diag_afr_set_entry),
                             activity.getString(R.string.diag_afr_set_confirm, mode, cur),
                             activity.getString(R.string.diag_confirm), () -> runRemote("panel_afr_set:" + mode, "action.json", o -> {
@@ -1103,9 +1187,10 @@ final class DiagnosticPanel {
                 });
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(0, dp(4), 0, dp(4));
                 box.addView(b, lp);
+                if (m == 0) first[0] = b;
             }
-            dlg.setOnShowListener(x -> dlg.getButton(AlertDialog.BUTTON_NEGATIVE).post(() -> dlg.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus()));
-            dlg.show();
+            holder[0] = IosDialog.show(activity, activity.getString(R.string.diag_afr_set_entry), null, box,
+                    null, activity.getString(R.string.diag_cancel), null, null, first[0]);
         });
     }
 
@@ -1118,12 +1203,16 @@ final class DiagnosticPanel {
         inCard(sec, desc, 0, 2);
         addActionRowTo(sec, button(R.string.diag_export_saf, v -> export()),
                 button(R.string.diag_export_private, v -> activity.exportDiagnosticsToPrivate()));
-        inCard(sec, button(R.string.diag_clear, v -> new AlertDialog.Builder(activity)
-                .setMessage(R.string.diag_clear_confirm).setNegativeButton(R.string.diag_cancel, null)
-                .setPositiveButton(R.string.diag_confirm, (d, which) -> worker.execute(() -> {
+        inCard(sec, button(R.string.diag_clear, v -> confirm(activity.getString(R.string.diag_clear),
+                activity.getString(R.string.diag_clear_confirm), activity.getString(R.string.diag_confirm),
+                () -> worker.execute(() -> {
                     boolean cleared = CrashJournal.clear(activity.getApplicationContext());
-                    main.post(() -> { if (!closed) { toast(cleared ? R.string.diag_clear_done : R.string.diag_action_error); if (page == CRASHES) renderPage(); } });
-                })).show()), 2, 4);
+                    main.post(() -> {
+                        if (closed) return;
+                        feedback((cleared ? "✓ " : "✗ ") + activity.getString(cleared ? R.string.diag_clear_done : R.string.diag_action_error));
+                        if (page == CRASHES) renderPage();
+                    });
+                }))), 2, 4);
         LinearLayout list = column();
         inCard(sec, list, 2, 2);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
@@ -1135,9 +1224,7 @@ final class DiagnosticPanel {
             main.post(() -> {
                 if (closed || page != CRASHES) return;
                 if (files.isEmpty()) {
-                    TextView empty = label(R.string.diag_scan_idle, DesignTokens.SMALL_SP, theme.text2);
-                    insetify(empty);
-                    inCard(list, empty, 4, 4);
+                    inCard(list, emptyCard(R.string.diag_empty_crashes), 4, 4);
                 }
                 for (int i = files.size() - 1; i >= 0; i--) {
                     final File f = files.get(i);
@@ -1164,29 +1251,37 @@ final class DiagnosticPanel {
                     ScrollView scroller = new ScrollView(activity);
                     TextView body = label(text, DesignTokens.SMALL_SP, theme.text);
                     body.setTypeface(Typeface.MONOSPACE); body.setTextIsSelectable(true);
-                    body.setPadding(dp(DesignTokens.LG), dp(DesignTokens.LG), dp(DesignTokens.LG), dp(DesignTokens.LG));
+                    body.setPadding(dp(DesignTokens.MD), dp(DesignTokens.MD), dp(DesignTokens.MD), dp(DesignTokens.MD));
+                    body.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, 12, 1));
                     scroller.addView(body);
-                    new AlertDialog.Builder(activity).setTitle(R.string.diag_crashes).setView(scroller)
-                            .setNegativeButton(R.string.diag_close, null)
-                            .setNeutralButton(R.string.diag_copy_id, (d, which) -> {
+                    IosDialog.show(activity, activity.getString(R.string.diag_crashes), null, scroller,
+                            activity.getString(R.string.diag_copy_id), activity.getString(R.string.diag_close),
+                            () -> {
                                 String name = file.getName();
                                 if (name.length() > 24) {
                                     ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
                                     if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("TVGuard event", name.substring(20, name.length() - 4)));
+                                    feedback("✓ " + activity.getString(R.string.diag_copied_id));
                                 }
-                            }).show();
+                            }, null);
                 });
-            } catch (Exception ignored) { main.post(() -> { if (!closed) toast(R.string.diag_action_error); }); }
+            } catch (Exception ignored) { main.post(() -> { if (!closed) feedback("✗ " + activity.getString(R.string.diag_action_error)); }); }
         });
     }
 
     private void renderUsage() {
         if (!preferences(activity).getBoolean("usage", false)) {
             LinearLayout sec = sectionCard(R.string.diag_sec_usage);
-            TextView note = label(R.string.diag_usage_disabled, DesignTokens.SMALL_SP, theme.text2);
-            insetify(note);
-            inCard(sec, note, 2, 4);
-            inCard(sec, button(R.string.diag_usage_settings, v -> go(SETTINGS)), 2, 4);
+            inCard(sec, emptyCard(R.string.diag_usage_disabled), 2, 4);
+            Button enable = button(R.string.diag_usage_enable, v -> {
+                preferences(activity).edit().putBoolean("usage", true).apply();
+                bannerMode = BANNER_INFO; bannerHoldUntil = 0L;
+                feedback("✓ " + activity.getString(R.string.diag_op_done_fmt, activity.getString(R.string.diag_usage_enable)));
+                renderPage();
+                content.post(() -> postFocusByTag("nav_" + USAGE));
+            });
+            enable.setTag("usage_toggle");
+            inCard(sec, enable, 2, 4);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
             slp.setMargins(0, dp(4), 0, dp(4));
             content.addView(sec, slp);
@@ -1200,8 +1295,18 @@ final class DiagnosticPanel {
                 if (closed || page != USAGE || generation != token) return;
                 content.removeAllViews();
                 if (!result.available || result.items.isEmpty()) {
-                    content.addView(label(result.available ? R.string.diag_empty : R.string.diag_usage_unavailable,
-                            DesignTokens.BODY_SP, theme.text2));
+                    content.addView(emptyCard(result.available ? R.string.diag_empty_usage : R.string.diag_usage_unavailable));
+                    Button off = button(R.string.diag_usage_disable, v -> {
+                        preferences(activity).edit().putBoolean("usage", false).apply();
+                        bannerMode = BANNER_INFO; bannerHoldUntil = 0L;
+                        renderPage();
+                        content.post(() -> postFocusByTag("usage_toggle"));
+                    });
+                    off.setTag("usage_toggle");
+                    LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, -2);
+                    olp.setMargins(0, dp(8), 0, dp(2));
+                    content.addView(off, olp);
+                    off.post(off::requestFocus);
                     return;
                 }
                 content.addView(label(R.string.diag_usage_note, DesignTokens.SMALL_SP, theme.text2));
@@ -1214,6 +1319,17 @@ final class DiagnosticPanel {
                             review ? new Object[]{item.label, detail, activity.getString(R.string.diag_usage_review)} : new Object[]{item.label, detail});
                 }, position -> { });
                 content.addView(list, new LinearLayout.LayoutParams(-1, dp(420)));
+                Button off = button(R.string.diag_usage_disable, v -> {
+                    preferences(activity).edit().putBoolean("usage", false).apply();
+                    bannerMode = BANNER_INFO; bannerHoldUntil = 0L;
+                    feedback("✓ " + activity.getString(R.string.diag_op_done_fmt, activity.getString(R.string.diag_usage_disable)));
+                    renderPage();
+                    content.post(() -> postFocusByTag("usage_toggle"));
+                });
+                off.setTag("usage_toggle");
+                LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, -2);
+                olp.setMargins(0, dp(8), 0, dp(2));
+                content.addView(off, olp);
                 list.requestFocus();
             });
         });
@@ -1329,7 +1445,7 @@ final class DiagnosticPanel {
             case 1: return new String[]{FeatureFlags.STAGE_C_TRIM, FeatureFlags.SCHED_MAINT, FeatureFlags.MAINT_DEEP, FeatureFlags.STANDBY_MAINT, FeatureFlags.WATCHDOG_RESTART};
             case 2: return new String[]{FeatureFlags.DEBLOAT_REVIEW, FeatureFlags.APP_PROFILES, FeatureFlags.BG_LIMIT_ADVICE, FeatureFlags.STORAGE_SCAN};
             case 3: return new String[]{FeatureFlags.NETWORK_HEALTH, FeatureFlags.THERMAL_FALLBACK, FeatureFlags.LOG_ATTRIBUTION, FeatureFlags.AFR_ASSIST};
-            default: return new String[]{FeatureFlags.HUD, FeatureFlags.REMOTE_SHORTCUTS, FeatureFlags.FOCUS_GLOW};
+            default: return new String[]{FeatureFlags.REMOTE_SHORTCUTS, FeatureFlags.FOCUS_GLOW};
         }
     }
 
@@ -1363,7 +1479,6 @@ final class DiagnosticPanel {
     private void afterFlagChanged(String key) {
         glowEnabled = FeatureFlags.get(activity, FeatureFlags.FOCUS_GLOW);
         activity.sendCommandFromPanel("sync_backend");
-        if (FeatureFlags.HUD.equals(key)) activity.setHudShown(FeatureFlags.get(activity, FeatureFlags.HUD));
         if (page == SETTINGS) { renderGroups(); postFocusByTag("ff_" + key); }
         requestStatusRefresh(null);
     }
@@ -1385,25 +1500,86 @@ final class DiagnosticPanel {
 
     private void applyGlobalStatus(JSONObject s) {
         if (statusBanner == null || closed) return;
-        String fb = activity.lastFeedbackMessage();
-        if (s.optBoolean("readOnly")) statusBanner.setText(R.string.diag_read_only_on_hint);
-        else if (fb != null && !fb.isEmpty()) statusBanner.setText(fb);
+        // 仅在顶栏处于中性说明态时展示只读保护提示；加载/成功/失败提示保留到其展示期结束
+        if (bannerMode == BANNER_INFO && System.currentTimeMillis() > bannerHoldUntil && s.optBoolean("readOnly")) {
+            setBannerStyled(activity.getString(R.string.diag_read_only_on_hint), BANNER_INFO, 0L);
+        }
         // Keep every toggle/label in sync no matter which page the action was triggered from:
         // previously a Root / Read-only switch on page 1 or Paths only updated the banner, so the
         // button caption and status cards looked frozen (apparent "no feedback").
         renderPathsStatus(s);
     }
 
+    /** 统一内联状态条：信息 / 加载 / 成功 / 失败四种语义色，避免只靠一句文字让人看不出结果。 */
+    private void setBannerStyled(CharSequence text, int mode, long holdMs) {
+        if (statusBanner == null) return;
+        bannerMode = mode;
+        bannerHoldUntil = holdMs > 0L ? System.currentTimeMillis() + holdMs : 0L;
+        statusBanner.setText(text);
+        int fill, stroke, fg;
+        if (mode == BANNER_SUCCESS) {
+            fill = theme.greenSoft; stroke = theme.light ? 0x5534C759 : 0x5530D158; fg = theme.green;
+        } else if (mode == BANNER_ERROR) {
+            fill = theme.redSoft; stroke = theme.light ? 0x55FF3B30 : 0x55FF453A; fg = theme.red;
+        } else {
+            fill = theme.accentSoft; stroke = mode == BANNER_LOADING ? theme.accentStroke : theme.accentSoft; fg = theme.accent;
+        }
+        statusBanner.setTextColor(fg);
+        statusBanner.setBackground(boxBg(fill, stroke, 14, 1));
+    }
+
     /** 统一的一行内联反馈：顶部提示条 + 短暂 toast，任何功能触发后都不会“静默”。 */
     private void feedback(String msg) {
         if (msg == null || msg.isEmpty()) return;
-        if (statusBanner != null) statusBanner.setText(msg);
+        int mode = msg.startsWith("✗") ? BANNER_ERROR : (msg.startsWith("✓") ? BANNER_SUCCESS : BANNER_INFO);
+        setBannerStyled(msg, mode, mode == BANNER_INFO ? 0L : 6000L);
         toast(msg);
+    }
+
+    /** 命令的中文动作名（用于加载中 / 完成 / 失败反馈，避免只显示面板内部命令名）。 */
+    private String cmdLabel(String cmd) {
+        String c = cmd == null ? "" : cmd;
+        if (c.equals("panel_status")) return activity.getString(R.string.diag_op_status);
+        if (c.equals("panel_do_checkup")) return activity.getString(R.string.diag_checkup);
+        if (c.equals("panel_clean_a")) return activity.getString(R.string.diag_clean_a);
+        if (c.equals("panel_clean_ab")) return activity.getString(R.string.diag_clean_ab);
+        if (c.equals("panel_do_stage_c")) return activity.getString(R.string.diag_stage_c);
+        if (c.equals("panel_do_selftest")) return activity.getString(R.string.diag_selftest);
+        if (c.equals("panel_do_emergency")) return activity.getString(R.string.diag_open_emergency);
+        if (c.equals("panel_do_exit_ro")) return activity.getString(R.string.diag_exit_read_only);
+        if (c.startsWith("panel_root_")) return activity.getString(R.string.diag_root_master);
+        if (c.startsWith("panel_readonly_")) return activity.getString(R.string.diag_read_only_sw);
+        if (c.equals("panel_clear_fallback")) return activity.getString(R.string.diag_clear_fallback);
+        if (c.equals("panel_do_sim_l2")) return activity.getString(R.string.diag_sim_l2);
+        if (c.equals("panel_do_sim_l3")) return activity.getString(R.string.diag_sim_l3);
+        if (c.equals("panel_do_sim_clear")) return activity.getString(R.string.diag_sim_recover);
+        if (c.equals("panel_l2_probe")) return activity.getString(R.string.diag_l2_policy_probe);
+        if (c.equals("panel_debloat_scan")) return activity.getString(R.string.diag_debloat_scan);
+        if (c.equals("panel_debloat_gates")) return activity.getString(R.string.diag_gate_selfcheck);
+        if (c.equals("panel_debloat_restore_all")) return activity.getString(R.string.diag_debloat_restore_all);
+        if (c.startsWith("panel_debloat_restore_snap")) return activity.getString(R.string.diag_op_restore);
+        if (c.startsWith("panel_debloat_deny")) return activity.getString(R.string.diag_op_save);
+        if (c.startsWith("panel_debloat_disable")) return activity.getString(R.string.diag_op_disable);
+        if (c.equals("panel_profiles")) return activity.getString(R.string.diag_profile_scan);
+        if (c.equals("panel_storage")) return activity.getString(R.string.diag_storage_scan);
+        if (c.equals("panel_network")) return activity.getString(R.string.diag_net_probe);
+        if (c.equals("panel_thermal")) return activity.getString(R.string.diag_thermal_btn);
+        if (c.equals("panel_syslogs")) return activity.getString(R.string.diag_syslog_btn);
+        if (c.equals("panel_afr")) return activity.getString(R.string.diag_afr_detect);
+        if (c.equals("panel_afr_set") || c.startsWith("panel_afr_set:")) return activity.getString(R.string.diag_afr_set_entry);
+        if (c.startsWith("panel_bg_limit")) return activity.getString(R.string.diag_bg_limit_action);
+        if (c.startsWith("panel_dns_set")) return activity.getString(R.string.diag_dns_set_btn);
+        return activity.getString(R.string.diag_op_load);
     }
 
     private void runRemote(String cmd, String resultFile, JsonCallback cb) {
         final int pageAt = page;
-        setBanner(R.string.diag_working);
+        final String label = cmdLabel(cmd);
+        final int opToken = ++opSeq;
+        // 动作完成后的状态刷新不覆盖刚展示的成功提示（保留 6 秒内的高优先级反馈）
+        final boolean quietStatus = "panel_status".equals(cmd) && bannerMode != BANNER_INFO
+                && System.currentTimeMillis() < bannerHoldUntil;
+        if (!quietStatus) setBannerStyled(activity.getString(R.string.diag_op_loading_fmt, label), BANNER_LOADING, 0L);
         final long since = System.currentTimeMillis() - 300L;
         activity.sendCommandFromPanel(cmd);
         worker.execute(() -> {
@@ -1416,7 +1592,7 @@ final class DiagnosticPanel {
                     if (fbAt != lastFbAt) {
                         lastFbAt = fbAt;
                         final String fb = activity.lastFeedbackMessage();
-                        main.post(() -> { if (!closed) statusBanner.setText(fb); });
+                        main.post(() -> { if (!closed && opToken == opSeq) setBannerStyled(fb, BANNER_LOADING, 0L); });
                     }
                     if (f.isFile()) {
                         String text = readFileText(f);
@@ -1425,10 +1601,18 @@ final class DiagnosticPanel {
                             if (o.optLong("ts", 0L) >= since) {
                                 main.post(() -> {
                                     if (closed) return;
-                                    // Load-type commands (scan/status) have no action message: clear the "working" banner once data arrives.
-                                    if (statusBanner != null && activity.getString(R.string.diag_working).contentEquals(statusBanner.getText()))
-                                        statusBanner.setText(pageBanner(page));
+                                    boolean ok = o.optBoolean("ok", true);
                                     cb.onResult(o);
+                                    if (opToken == opSeq && bannerMode == BANNER_LOADING && opToken == opSeq) {
+                                        if (ok) {
+                                            setBannerStyled(activity.getString(R.string.diag_op_done_fmt, label), BANNER_SUCCESS, 4000L);
+                                        } else {
+                                            String m = o.optString("message", "").trim();
+                                            String code = o.optString("code", "").trim();
+                                            String detail = m.isEmpty() ? (code.isEmpty() ? activity.getString(R.string.diag_unavailable) : code) : m;
+                                            setBannerStyled(activity.getString(R.string.diag_op_failed_fmt, label, detail), BANNER_ERROR, 6000L);
+                                        }
+                                    }
                                 });
                                 return;
                             }
@@ -1440,8 +1624,9 @@ final class DiagnosticPanel {
             }
             main.post(() -> {
                 if (closed || page != pageAt) return;
+                if (opToken != opSeq) return;
                 String msg = activity.getString(R.string.diag_timeout_final);
-                statusBanner.setText(msg);
+                setBannerStyled("✗ " + msg, BANNER_ERROR, 7000L);
                 toast(msg);
             });
         });
@@ -1483,7 +1668,7 @@ final class DiagnosticPanel {
         StringBuilder sb = new StringBuilder();
         if (msg.isEmpty()) sb.append(activity.getString(ok ? R.string.diag_action_done : R.string.diag_action_failed_fmt, obj.optString("code", "—")));
         else sb.append(msg);
-        if (!ec.isEmpty()) sb.append("\nErrorClass: ").append(ec);
+        if (!ec.isEmpty()) sb.append("\n").append(activity.getString(R.string.diag_error_class_fmt, ec));
         String extraText = extra.replace(";", "\n").trim();
         TextView body = label(sb.toString(), DesignTokens.BODY_SP, ok ? theme.text : theme.orange);
         body.setLineSpacing(dp(2), 1f);
@@ -1513,63 +1698,15 @@ final class DiagnosticPanel {
     }
 
     /**
-     * 统一样式的 iOS 确认 / 结果弹窗：跟随面板主题的圆角卡片 + iOS 胶囊按钮；取消键默认聚焦。
+     * 统一样式的 iOS 确认 / 结果弹窗：委托 IosDialog，面板内确认、输入、详情与导出完成共用同一视觉。
      */
     private Dialog buildDialog(String title, String msg, View content, String okLabel, String cancelLabel, Runnable onOk, Runnable onCancel) {
-        final Dialog d = new Dialog(activity);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout box = column();
-        box.setPadding(dp(24), dp(20), dp(24), dp(18));
-        box.setBackground(boxBg(theme.card, theme.cardStroke, 26, 1));
-        TextView t = label(title, 21, theme.text);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(dp(2), dp(2), dp(2), dp(6));
-        box.addView(t);
-        if (msg != null && !msg.isEmpty()) {
-            TextView m = label(msg, 16, theme.text2);
-            m.setLineSpacing(dp(2), 1f);
-            m.setPadding(dp(2), dp(2), dp(2), dp(12));
-            box.addView(m);
-        }
-        if (content != null) {
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
-            clp.setMargins(0, dp(4), 0, dp(12));
-            box.addView(content, clp);
-        }
-        LinearLayout btns = row();
-        btns.setPadding(0, dp(8), 0, 0);
-        final Button cancelBtn;
-        if (cancelLabel != null) {
-            cancelBtn = buttonText(cancelLabel, v -> { d.dismiss(); if (onCancel != null) onCancel.run(); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            lp.setMargins(0, 0, dp(5), 0);
-            btns.addView(cancelBtn, lp);
-        } else {
-            cancelBtn = null;
-        }
-        if (okLabel != null) {
-            Button okBtn = buttonText(okLabel, v -> { d.dismiss(); if (onOk != null) onOk.run(); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            lp.setMargins(dp(5), 0, 0, 0);
-            btns.addView(okBtn, lp);
-        }
-        box.addView(btns);
-        d.setContentView(box);
-        Window dw = d.getWindow();
-        if (dw != null) dw.setBackgroundDrawable(new ColorDrawable(android.graphics.Color.TRANSPARENT));
-        d.setOnShowListener(x -> {
-            if (cancelBtn != null) cancelBtn.post(cancelBtn::requestFocus);
-        });
-        d.show();
-        Window w = d.getWindow();
-        if (w != null) {
-            android.util.DisplayMetrics dm = activity.getResources().getDisplayMetrics();
-            w.setLayout((int) (dm.widthPixels * 0.56f), -2);
-        }
-        return d;
+        return IosDialog.show(activity, title, msg, content, okLabel, cancelLabel, onOk, onCancel);
     }
 
-    private void setBanner(int res) { if (statusBanner != null) statusBanner.setText(res); }
+    private Dialog buildDialog(String title, String msg, View content, String okLabel, String cancelLabel, Runnable onOk, Runnable onCancel, View focusTarget) {
+        return IosDialog.show(activity, title, msg, content, okLabel, cancelLabel, onOk, onCancel, focusTarget);
+    }
 
     private interface RowBinder { String bind(int position); }
     private interface RowClick { void click(int position); }
@@ -1722,6 +1859,15 @@ final class DiagnosticPanel {
         GradientDrawable sel = round(theme.accentSoft, DesignTokens.PILL_RADIUS);
         sel.setStroke(dp(1), theme.accent);
         return sel;
+    }
+
+    /** 弹窗内输入框：与卡片一致的圆角浅底 + 主题文字/占位色。 */
+    private void inputBox(EditText et) {
+        et.setTextColor(theme.text);
+        et.setHintTextColor(theme.text2);
+        et.setTextSize(DesignTokens.BODY_SP);
+        et.setPadding(dp(14), dp(10), dp(14), dp(10));
+        et.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, 14, 1));
     }
 
     private Button button(int text, View.OnClickListener listener) { return buttonText(activity.getString(text), listener); }

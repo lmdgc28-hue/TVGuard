@@ -1,20 +1,24 @@
 package com.kmdgc.c2guard;
 
-import android.app.AlertDialog;
+import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.View;
-import android.view.WindowManager;
+import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.Locale;
 
-/** Searches existing setting labels and navigates to the selected row. */
+/** Searches existing setting labels and navigates to the selected row（复用统一 iOS 弹窗样式）。 */
 final class SettingsSearch {
     interface Listener { void navigate(int category, int item); }
     private static final class Match {
@@ -28,13 +32,31 @@ final class SettingsSearch {
     }
 
     static void show(Context context, Listener listener) {
-        LinearLayout layout = new LinearLayout(context); layout.setOrientation(LinearLayout.VERTICAL);
-        int pad = DesignTokens.dp(context, DesignTokens.LG); layout.setPadding(pad, pad, pad, pad);
-        EditText query = new EditText(context); query.setSingleLine(true); query.setHint(R.string.diag_search);
+        if (!(context instanceof Activity)) return;
+        final Activity activity = (Activity) context;
+        final DiagTheme theme = DiagTheme.resolve(activity);
+        LinearLayout layout = new LinearLayout(activity);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        EditText query = new EditText(activity);
+        query.setSingleLine(true);
+        query.setHint(R.string.diag_search);
+        query.setTextSize(DesignTokens.BODY_SP);
+        query.setTextColor(theme.text);
+        query.setHintTextColor(theme.text2);
+        query.setPadding(dp(activity, 14), dp(activity, 10), dp(activity, 14), dp(activity, 10));
+        query.setBackground(boxBg(activity, theme.inset, theme.glass ? theme.cardStroke : theme.sep, 14, 1));
         layout.addView(query);
-        ListView list = new ListView(context);
-        layout.addView(list, new LinearLayout.LayoutParams(-1, DesignTokens.dp(context, 260)));
-        ArrayList<Match> all = new ArrayList<>(), shown = new ArrayList<>();
+        ListView list = new ListView(activity);
+        list.setDivider(new android.graphics.drawable.ColorDrawable(theme.sep));
+        list.setDividerHeight(dp(activity, 1));
+        list.setBackground(boxBg(activity, theme.inset, theme.glass ? theme.cardStroke : theme.sep, 14, 1));
+        list.setPadding(dp(activity, 4), dp(activity, 4), dp(activity, 4), dp(activity, 4));
+        list.setClipToPadding(false);
+        LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(-1, dp(activity, 260));
+        listLp.setMargins(0, dp(activity, 8), 0, 0);
+        layout.addView(list, listLp);
+
+        final ArrayList<Match> all = new ArrayList<>(), shown = new ArrayList<>();
         for (int c = 0; c < Params.ITEMS.length; c++) for (int i = 0; i < Params.ITEMS[c].length; i++) {
             Params.Spec spec = Params.ITEMS[c][i];
             if ("settings_search".equals(spec.key)) continue;
@@ -42,7 +64,16 @@ final class SettingsSearch {
             all.add(new Match(c, i, label, label + " " + spec.sub));
         }
         shown.addAll(all);
-        ArrayAdapter<Match> adapter = new ArrayAdapter<>(context, android.R.layout.simple_list_item_1, shown);
+        final ArrayAdapter<Match> adapter = new ArrayAdapter<Match>(activity, android.R.layout.simple_list_item_1, shown) {
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                TextView tv = (TextView) super.getView(position, convertView, parent);
+                tv.setTextColor(theme.text);
+                tv.setTextSize(15f);
+                tv.setGravity(Gravity.CENTER_VERTICAL);
+                tv.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
+                return tv;
+            }
+        };
         list.setAdapter(adapter);
         query.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -54,15 +85,25 @@ final class SettingsSearch {
             }
             @Override public void afterTextChanged(Editable s) {}
         });
-        AlertDialog dialog = new AlertDialog.Builder(context).setTitle(R.string.diag_search)
-                .setView(layout).setNegativeButton(R.string.diag_cancel, null).create();
+        final Dialog dialog = IosDialog.show(activity, activity.getString(R.string.diag_search), null, layout,
+                null, activity.getString(R.string.diag_cancel), null, null, query);
         list.setOnItemClickListener((parent, view, position, id) -> {
             if (position < 0 || position >= shown.size()) return;
-            Match match = shown.get(position); dialog.dismiss(); listener.navigate(match.category, match.item);
+            Match match = shown.get(position);
+            dialog.dismiss();
+            listener.navigate(match.category, match.item);
         });
-        dialog.show();
-        if (dialog.getWindow() != null) dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         list.requestFocus();
+    }
+
+    private static int dp(Activity a, int n) { return DesignTokens.dp(a, n); }
+
+    private static GradientDrawable boxBg(Activity a, int fill, int stroke, int radiusDp, int strokeDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(dp(a, radiusDp));
+        d.setStroke(dp(a, strokeDp), stroke);
+        return d;
     }
 
     private SettingsSearch() {}

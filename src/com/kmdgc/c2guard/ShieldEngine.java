@@ -574,7 +574,7 @@ final class ShieldEngine {
             lastAction = "shz_selftest"; lastResult = "simulated_timeout_" + lv.name();
             pushState();
             notifyFeedback("【模拟测试】主进程执行 6s sleep / 0.9s 超时 -> ADB 当前 " + lv.name()
-                    + "（L2 下仅放行只读与 am kill，拒绝 Stage B/停用/trim）");
+                    + "（L2 下仅放行只读与 am kill，拒绝阶段 B/停用/trim）");
             return;
         }
         if ("simulate_l3_disconnect".equals(cmd)) {
@@ -1351,11 +1351,11 @@ final class ShieldEngine {
 
     private void runStageCTrim() {
         if (!FeatureFlags.get(app, FeatureFlags.STAGE_C_TRIM)) {
-            notifyFeedback("Stage C 未开放：请先在安全开关中开启「Stage C 深度缓存清理」");
+            notifyFeedback("阶段 C 未开放：请先在安全开关中开启「阶段 C 深度缓存清理」");
             return;
         }
         if (backend.isReadOnly() || FeatureFlags.get(app, FeatureFlags.READ_ONLY_KEY)) {
-            notifyFeedback("当前处于只读模式，已拒绝 Stage C 清理"); return;
+            notifyFeedback("当前处于只读模式，已拒绝阶段 C 清理"); return;
         }
         long before = availKb, beforeSwap = swapUsedKb, t0 = SystemClock.elapsedRealtime();
         collect(true, false, false); before = availKb; beforeSwap = swapUsedKb;
@@ -1372,9 +1372,9 @@ final class ShieldEngine {
         lastExpectedMb = 0; lastActualMb = Math.max(0, (int) ((availKb - before) / 1024L));
         lastAction = "shz_clean"; lastResult = "avail_" + before + "_to_" + availKb; lastDetail = "stage_c_" + ce.honestyCode();
         pushState();
-        notifyFeedback(r.ok() ? ("Stage C trim-caches 已执行（" + ce.honestyCode() + "）· 可用内存变化 "
+        notifyFeedback(r.ok() ? ("阶段 C 缓存裁剪已执行（" + ce.honestyCode() + "）· 可用内存变化 "
                 + ((availKb - before >= 0 ? "+" : "") + (availKb - before) / 1024L) + " MiB，不夸大收益")
-                : ("Stage C 执行失败：" + r.errorClass.name() + "（已记入审计）"));
+                : ("阶段 C 执行失败：" + r.errorClass.name() + "（已记入审计）"));
     }
 
     /**
@@ -1687,15 +1687,15 @@ final class ShieldEngine {
                 String msg = fresh && lastFbMsg != null ? lastFbMsg.trim() : "";
                 if (msg.isEmpty()) {
                     // Never leave the panel with a blank result: report a readable summary for this action.
-                    if ("checkup".equals(k)) msg = "Audit finished · read-only checkup, no process was touched";
-                    else if ("selftest".equals(k)) msg = "Self-test finished";
-                    else if ("stage_c".equals(k)) msg = "Stage C trim finished · see honesty code for real release";
-                    else if ("emergency".equals(k)) msg = "Emergency recovery finished · read-only mode active";
-                    else if ("exit_ro".equals(k)) msg = "Exited read-only mode · monitoring resumed";
-                    else if ("sim_l2".equals(k)) msg = "L2 timeout simulation applied";
-                    else if ("sim_l3".equals(k)) msg = "L3 disconnect simulation applied";
-                    else if ("sim_clear".equals(k)) msg = "Simulation cleared and backend reconnected";
-                    else msg = "Done: " + k;
+                    if ("checkup".equals(k)) msg = "体检完成 · 本次为只读体检，未结束任何进程";
+                    else if ("selftest".equals(k)) msg = "双路径与管道自检已完成";
+                    else if ("stage_c".equals(k)) msg = "阶段 C 缓存裁剪已完成 · 请查看诚实结论中的真实释放";
+                    else if ("emergency".equals(k)) msg = "紧急恢复已完成 · 当前处于只读保护模式";
+                    else if ("exit_ro".equals(k)) msg = "已退出只读模式 · 监控已恢复";
+                    else if ("sim_l2".equals(k)) msg = "已模拟 L2 超时降级";
+                    else if ("sim_l3".equals(k)) msg = "已模拟 L3 断链只读";
+                    else if ("sim_clear".equals(k)) msg = "已清除模拟并重连探测";
+                    else msg = "操作已完成：" + k;
                 }
                 writePanelStatus();
                 writePanelAction(true, "DONE_" + k, "", "", msg, "freshFeedback=" + fresh);

@@ -11,7 +11,7 @@ foreach ($dir in @($src, (Join-Path $stage 'res\values'), (Join-Path $stage 'res
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
 }
 $checkFiles = @(
-    'DiagnosticPanel.java','DiagTheme.java','MinimalHud.java','MainActivity.java','DiagnosticExporter.java',
+    'DiagnosticPanel.java','DiagTheme.java','IosDialog.java','SettingsSearch.java','MinimalHud.java','MainActivity.java','DiagnosticExporter.java',
     'DiagnosticShareProvider.java','DiagnosticMetrics.java','DesignTokens.java','RenderPolicy.java',
     'Redaction.java','FeatureFlags.java'
 )
