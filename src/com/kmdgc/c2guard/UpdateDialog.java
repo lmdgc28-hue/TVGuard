@@ -17,7 +17,7 @@ import android.widget.TextView;
 /**
  * 「检查更新」原生玻璃弹窗（OverlayScaffold + GlassDrawable + QrCode）：
  * - 学 Aerial：只展示状态与更新日志，绝不自动下载；下载完成后交系统安装器，禁安装/无浏览器时兜底二维码。
- * - 同版本（仓库 v6.2-universal 为旧上游原版）强制下载时弹出二次确认警告且默认焦点在「取消」，防覆盖定制版。
+ * - 同版本（仓库旧版本与当前定制版相同时）强制下载时弹出二次确认警告且默认焦点在「取消」，防覆盖定制版。
  */
 final class UpdateDialog {
     private final Activity activity;
@@ -272,7 +272,7 @@ final class UpdateDialog {
     }
 
     private void renderState() {
-        String cv = mgr.currentVersion.isEmpty() ? "6.2-universal" : mgr.currentVersion;
+        String cv = mgr.currentVersion.isEmpty() ? "6.3-universal" : mgr.currentVersion;
         verView.setText("当前版本 v" + (cv.startsWith("v") ? cv.substring(1) : cv));
         String tagLine = "最新 Release：" + (mgr.latestTag.isEmpty() ? "查询中…" : mgr.latestTag);
         if (!mgr.releaseName.isEmpty() && !mgr.releaseName.equals(mgr.latestTag)) tagLine += " · " + mgr.releaseName;

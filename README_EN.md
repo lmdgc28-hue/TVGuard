@@ -19,11 +19,16 @@ A lightweight, root-free memory guardian for **Android TV and TV boxes**. It mon
 - **Smart ZRAM & no-ZRAM support**: swap pressure only counts when `MemAvailable` is also below 1.5× the pressure threshold (prevents false pressure when Android swapped cold pages). Devices without ZRAM ignore swap thresholds cleanly.
 - **Tiny background footprint**: UI runs in a separate `:ui` process that is destroyed and terminated when backgrounded; the daemon service process stays around **9–14 MiB PSS**.
 - **Works without Shizuku too**: live metrics, read-only audit of memory hogs, and one-click jump to the system App Details page to force-stop manually. Never claims fake cleanups.
-- **Privacy**: zero cloud telemetry or ads. A local HTTP server runs **only** while the QR-code wallpaper upload page is open, protected by a per-session random 64-bit token (requests without a valid `?t=` token get HTTP 403), with CORS wildcard removed and `X-Frame-Options: DENY` / CSP headers set. Bluetooth permission is requested only when you actually use speaker features. 20 bundled wallpapers are procedurally generated originals.
+- **Privacy**: zero cloud telemetry or ads. A local HTTP server runs **only** while the QR-code wallpaper upload page is open, protected by a per-session random 64-bit token (requests without a valid `?t=` token get HTTP 403), with CORS wildcard removed and `X-Frame-Options: DENY` / CSP headers set. Bluetooth permission is requested only when you actually use speaker features. 20 bundled iPadOS/macOS-style wallpapers (trademarks and artwork belong to their respective owners) plus procedural gradients and custom uploads.
 - **v6.2 reliability upgrades**:
   - Self-healing background service after package replacement (`MY_PACKAGE_REPLACED` + `GuardApplication`), accurate "background guard not running" status instead of zombie cached processes, and a read-only **Shizuku pipeline & timeout self-test** button in Settings → 回收策略.
   - `ShizukuBridge` no longer holds a lock across blocking pipe reads; watchdogs destroy the remote process immediately so `readLine` wakes up, and per-command exit codes are returned via `ShellBatch` instead of masking failures behind the last command's `$?`.
   - Cleanup refuses to run on stale process snapshots and only reports packages whose force-stop exit code was 0.
+
+- **v6.3 unified UI & transition engine**:
+  - Diagnostic Center now runs directly on the same Canvas list/page engine as Settings Center (`PAGE_DIAG`): identical selection pill interpolation, smooth scrolling, switch animations, and 240ms push/pop transitions across 1/2/3-level pages (legacy View dialog version removed).
+  - Home background renders the sharp official or custom wallpaper first; new **Wallpaper Blur** slider (0–100%, default 20%) under Settings → Appearance with full-screen live preview and sample cards.
+  - Smoother GPU composition (baked overlay veil, single-pass glass tint, cached font/text measurement), bundled NotoSansSC weights restored, and touch-navigation transition fixes.
 
 ## Installation
 
@@ -44,7 +49,7 @@ export ANDROID_SDK_ROOT=/path/to/Android/sdk   # or write sdk.dir=... in local.p
 bash build.sh
 ```
 
-Output: `c2guard-v6.2-universal.apk` (signed with your `~/.android/debug.keystore` by default; pass `OUT_DIR` to output elsewhere, `DEBUGGABLE=1` for a debuggable build). For custom release signing pass `KEYSTORE`, `KEYSTORE_PASS`, `KEY_ALIAS`, `KEY_PASS`. Prebuilt GitHub Release APKs (`c2guard-v6.2-universal-release.apk`) use a dedicated release keystore and will not update-over self-built debug APKs; upgrading from `v6.1` Release with `adb install -r` keeps all settings.
+Output: `c2guard-v6.3-universal.apk` (signed with your `~/.android/debug.keystore` by default; pass `OUT_DIR` to output elsewhere, `DEBUGGABLE=1` for a debuggable build). For custom release signing pass `KEYSTORE`, `KEYSTORE_PASS`, `KEY_ALIAS`, `KEY_PASS`. Prebuilt GitHub Release APKs (`c2guard-v6.3-universal-release.apk`) use a dedicated release keystore and will not update-over self-built debug APKs; upgrading from `v6.1` / `v6.2` Release with `adb install -r` keeps all settings.
 
 ## License
 

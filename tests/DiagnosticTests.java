@@ -111,9 +111,9 @@ public final class DiagnosticTests {
     }
 
     private static void testRedaction() {
-        String s = "ip=192.168.50.193 mac=AA:BB:CC:DD:EE:FF android_id=0123456789abcdef ssid=\"MyHomeSecretWifi\" mail=a@b.com path=/Users/alice/x";
+        String s = "ip=192.0.2.193 mac=AA:BB:CC:DD:EE:FF android_id=0123456789abcdef ssid=\"MyHomeSecretWifi\" mail=a@b.com path=/Users/alice/x";
         String r = Redaction.redact(s);
-        check(!r.contains("192.168.50.193"), "IP redacted");
+        check(!r.contains("192.0.2.193"), "IP redacted");
         check(!r.toLowerCase(java.util.Locale.ROOT).contains("aa:bb:cc:dd:ee:ff"), "MAC redacted");
         check(!r.contains("0123456789abcdef"), "android id redacted");
         check(!r.contains("MyHomeSecretWifi"), "quoted SSID redacted");
@@ -397,10 +397,10 @@ public final class DiagnosticTests {
     }
 
     private static void testNetwork() {
-        String ping = "64 bytes from 192.168.50.1: icmp_seq=1 ttl=64 time=2.1 ms\n"
-                + "64 bytes from 192.168.50.1: icmp_seq=2 ttl=64 time=2.5 ms\n"
-                + "64 bytes from 192.168.50.1: icmp_seq=3 ttl=64 time=2.4 ms\n"
-                + "64 bytes from 192.168.50.1: icmp_seq=4 ttl=64 time=2.0 ms\n"
+        String ping = "64 bytes from 192.0.2.1: icmp_seq=1 ttl=64 time=2.1 ms\n"
+                + "64 bytes from 192.0.2.1: icmp_seq=2 ttl=64 time=2.5 ms\n"
+                + "64 bytes from 192.0.2.1: icmp_seq=3 ttl=64 time=2.4 ms\n"
+                + "64 bytes from 192.0.2.1: icmp_seq=4 ttl=64 time=2.0 ms\n"
                 + "4 packets transmitted, 4 received, 0% packet loss, time 3005ms\n"
                 + "rtt min/avg/max/mdev = 2.000/2.250/2.500/0.180 ms\n";
         NetworkHealth.PingStat ps = NetworkHealth.parsePing(ping);

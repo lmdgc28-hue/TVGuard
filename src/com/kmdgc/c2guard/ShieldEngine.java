@@ -204,7 +204,7 @@ final class ShieldEngine {
         hwInfo = HardwareTier.detect(app);
         loadConfig();
         loadHistory();
-        log("ENGINE BOOT TV-GUARD v6.2-universal tier=" + effTier);
+        log("ENGINE BOOT TV-GUARD v6.3-universal tier=" + effTier);
 
         shz = new ShizukuBridge();
         backend = BackendCoordinator.get(app, shz);
@@ -2176,7 +2176,7 @@ final class ShieldEngine {
         String time = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
         boolean szB = shz != null && shz.isBinderReady();
         boolean szG = shz != null && szB && shz.refresh();
-        sb.append("TV GUARD v6.2-universal 诊断报告\n");
+        sb.append("TV GUARD v6.3-universal 诊断报告\n");
         sb.append("生成时间：").append(time).append("  守护模式：").append(paused ? "自动动作已暂停" : (szG ? "Shizuku 真实清理守护中" : "只读监测与提醒中")).append('\n');
         sb.append("设备：").append(Build.MODEL).append(" (").append(Build.DEVICE).append(")  Android ").append(Build.VERSION.RELEASE)
                 .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");

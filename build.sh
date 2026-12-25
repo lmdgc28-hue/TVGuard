@@ -93,7 +93,7 @@ VER="${VER:-}"
 if [ -z "$VER" ]; then
     VER="$(sed -n 's/.*versionName="\([^"]*\)".*/\1/p' "$HERE/AndroidManifest.xml" | head -n 1)"
 fi
-VER="${VER:-6.2-universal}"
+VER="${VER:-6.3-universal}"
 OUT_APK="${OUTPUT_NAME:-c2guard-v${VER}.apk}"
 OUT_DIR="${OUT_DIR:-$HERE_N}"
 mkdir -p "$OUT_DIR"

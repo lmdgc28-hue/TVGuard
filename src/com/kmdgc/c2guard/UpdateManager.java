@@ -43,8 +43,8 @@ final class UpdateManager {
     static final String REPO_OWNER_NAME = "lmdgc28-hue/TVGuard";
     static final String REPO_HTML = "https://github.com/lmdgc28-hue/TVGuard";
     static final String RELEASES_LATEST_API = "https://api.github.com/repos/lmdgc28-hue/TVGuard/releases/latest";
-    static final String FALLBACK_APK_URL = "https://github.com/lmdgc28-hue/TVGuard/releases/download/v6.2-universal/c2guard-v6.2-universal-release.apk";
-    static final String FALLBACK_TAG = "v6.2-universal";
+    static final String FALLBACK_APK_URL = "https://github.com/lmdgc28-hue/TVGuard/releases/download/v6.3-universal/c2guard-v6.3-universal-release.apk";
+    static final String FALLBACK_TAG = "v6.3-universal";
 
     interface Callback { void onUpdate(UpdateManager m); }
 
