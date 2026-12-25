@@ -8,8 +8,8 @@ final class RenderPolicy {
     }
 
     static long durationMs(boolean reducedOrPerfLow, boolean decorative) {
-        if (decorative) return reducedOrPerfLow ? 0L : 140L;
-        return reducedOrPerfLow ? 80L : 110L;
+        if (reducedOrPerfLow) return decorative ? 0L : UiTokens.MOTION_PRESS_MS;
+        return decorative ? UiTokens.MOTION_FOCUS_MS : UiTokens.MOTION_PRESS_MS;
     }
 
     private RenderPolicy() {}

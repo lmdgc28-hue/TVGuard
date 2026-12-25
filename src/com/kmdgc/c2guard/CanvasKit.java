@@ -89,13 +89,17 @@ final class CanvasKit {
     private void textPaint(float size, int color, int weight, boolean digits) {
         tp.setShader(null); tp.setAlpha(255); tp.setStyle(Paint.Style.FILL);
         tp.setTextSize(size); tp.setColor(color);
-        if (weight == 3) tp.setTypeface(pal.tfRegular);
-        else if (weight == 2) tp.setTypeface(pal.tfBold);
-        else if (weight == 4) tp.setTypeface(pal.tfSemi);
-        else if (weight == 1) tp.setTypeface(pal.tfMedium);
-        else tp.setTypeface(pal.tfRegular);
+        tp.setTypeface(UiTokens.typeface(weight));
         tp.setFontFeatureSettings(digits ? "tnum" : null);
         tp.setLetterSpacing(digits ? -0.01f : 0f);
+    }
+
+    /** 全端唯一焦点环样式：柔和外光晕 + 2.4px 主色实线（外扩 4px，配合同心圆角，不再各处自画不同宽度光环）。 */
+    void focusRing(Canvas c, float l, float t, float r, float b, float rad, float alpha) {
+        float a = Colors.clamp01(alpha);
+        if (a <= 0.01f) return;
+        strokeRound(c, l - 4f, t - 4f, r + 4f, b + 4f, rad + 4f, Colors.withAlpha(pal.accent, (int) (44 * a)), 7f);
+        strokeRound(c, l - 4f, t - 4f, r + 4f, b + 4f, rad + 4f, Colors.withAlpha(pal.accent, (int) (240 * a)), UiTokens.FOCUS_RING_SW);
     }
 
     float measure(String s, float size, int weight) {

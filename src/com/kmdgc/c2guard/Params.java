@@ -166,7 +166,7 @@ final class Params {
             appNum("glass_highlight", "玻璃边缘高光", "iOS 27 玻璃边缘亮边与顶部折射线强度",
                     "调节 iOS 27 玻璃边缘亮边与顶部高光线亮度。",
                     "%", 55, 0, 100, 5, 20),
-            act("glass_wallpaper", "壁纸中心（官方与自定义）", "原创渐变壁纸、经典流光与自定义壁纸画廊"),
+            act("glass_wallpaper", "壁纸中心", "苹果官方原生壁纸、经典柔光与自定义壁纸"),
             act("custom_cards", "自定义主页卡片", "更换主页 4 张指标卡（后台占存、交换占用、CPU/GPU 温度等）"),
             act("upload_wallpaper", "局域网扫码传壁纸", "手机扫码直连电视上传照片做壁纸，无需电脑"),
             choice("anim_speed", null, "动画速度（三档）", "过渡动画花多少时间：慢 / 中 / 快",

@@ -148,7 +148,7 @@ final class OverlayScaffold {
         card.post(() -> {
             if (closing || dismissed) return;
             long dur = UiTokens.MOTION_IN_MS;
-            DecelerateInterpolator ease = new DecelerateInterpolator(1.6f);
+            android.view.animation.Interpolator ease = UiTokens.easeOut();
             card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
                     .setDuration(dur).setInterpolator(ease).start();
             scrim.animate().alpha(1f).setDuration(dur).setInterpolator(ease).start();
@@ -192,7 +192,7 @@ final class OverlayScaffold {
         card.animate().cancel();
         scrim.animate().cancel();
         long dur = UiTokens.MOTION_OUT_MS;
-        AccelerateInterpolator ease = new AccelerateInterpolator(1.4f);
+        android.view.animation.Interpolator ease = UiTokens.easeIn();
         card.animate().alpha(0f).scaleX(fromScale).scaleY(fromScale).translationY(fromTranslatePx)
                 .setDuration(dur).setInterpolator(ease).withEndAction(this::finishDismiss).start();
         scrim.animate().alpha(0f).setDuration(dur).setInterpolator(ease).start();

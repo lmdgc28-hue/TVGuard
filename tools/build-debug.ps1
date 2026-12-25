@@ -35,6 +35,27 @@ $jar = Join-Path $run 'classes.jar'
 Invoke-Step 'Package classes' { & (Join-Path $bin 'jar.exe') cf $jar -C $classes . }
 Invoke-Step 'Dex' { & (Join-Path $tools 'd8.bat') --release --min-api 21 --lib $android --output $dex $jar @libs }
 Invoke-Step 'Add dex' { & (Join-Path $bin 'jar.exe') uf $unsigned -C $dex classes.dex }
+# Normalize backslash zip entry names written by Windows aapt2/jar (same fix as build.sh) so AssetManager.open with '/' works
+Write-Output '--- Normalize zip entry separators ---'
+$b = [IO.File]::ReadAllBytes($unsigned)
+$eocd = -1
+for ($i = $b.Length - 22; $i -ge 0; $i--) {
+    if ($b[$i] -eq 0x50 -and $b[$i+1] -eq 0x4B -and $b[$i+2] -eq 0x05 -and $b[$i+3] -eq 0x06) { $eocd = $i; break }
+}
+if ($eocd -ge 0) {
+    $cdN = [BitConverter]::ToUInt16($b, $eocd + 10)
+    $pos = [int][BitConverter]::ToUInt32($b, $eocd + 16)
+    for ($n = 0; $n -lt $cdN; $n++) {
+        if ($b[$pos] -ne 0x50 -or $b[$pos+1] -ne 0x4B -or $b[$pos+2] -ne 0x01 -or $b[$pos+3] -ne 0x02) { break }
+        $lho = [int][BitConverter]::ToUInt32($b, $pos + 42)
+        $cdFnl = [int][BitConverter]::ToUInt16($b, $pos + 28)
+        $lfhFnl = [int][BitConverter]::ToUInt16($b, $lho + 26)
+        for ($j = $lho + 30; $j -lt ($lho + 30 + $lfhFnl); $j++) { if ($b[$j] -eq 0x5C) { $b[$j] = 0x2F } }
+        for ($j = $pos + 46; $j -lt ($pos + 46 + $cdFnl); $j++) { if ($b[$j] -eq 0x5C) { $b[$j] = 0x2F } }
+        $pos += 46 + $cdFnl + [int][BitConverter]::ToUInt16($b, $pos + 30) + [int][BitConverter]::ToUInt16($b, $pos + 32)
+    }
+    [IO.File]::WriteAllBytes($unsigned, $b)
+}
 $aligned = Join-Path $run 'aligned.apk'; $key = $Key; $apk = Join-Path $base 'TVGuard-debug.apk'
 Invoke-Step 'Align' { & (Join-Path $tools 'zipalign.exe') -f 4 $unsigned $aligned }
 if (-not (Test-Path -LiteralPath $key)) {

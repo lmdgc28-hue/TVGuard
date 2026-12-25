@@ -33,11 +33,11 @@ final class Palette {
     int groupBg, groupCard, groupSep;
     int focusRing;
 
-    final Typeface tfLight = Typeface.create("sans-serif-light", Typeface.NORMAL);
-    final Typeface tfRegular = Typeface.create("sans-serif", Typeface.NORMAL);
-    final Typeface tfMedium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
-    final Typeface tfSemi = Typeface.create("sans-serif-medium", Typeface.NORMAL);
-    final Typeface tfBold = Typeface.create("sans-serif", Typeface.BOLD);
+    final Typeface tfLight = UiTokens.typeface(0);
+    final Typeface tfRegular = UiTokens.typeface(0);
+    final Typeface tfMedium = UiTokens.typeface(1);
+    final Typeface tfSemi = UiTokens.typeface(4);
+    final Typeface tfBold = UiTokens.typeface(2);
 
     android.content.Context appContext = null;
 
@@ -194,6 +194,14 @@ final class Palette {
                 null, Shader.TileMode.CLAMP);
         areaFillTealShader = new LinearGradient(0f, 0f, 0f, 1f, new int[]{tealTop, Colors.withAlpha(0xFF32ADE6, 0)},
                 null, Shader.TileMode.CLAMP);
+
+        // 文字色阶与 UiTokens 对齐：主页、设置页、Canvas 浮层共用同一套文字色板，消除两套灰色并存
+        UiTokens.Scheme ts = UiTokens.scheme(light);
+        label = ts.textPrimary;
+        label2 = ts.textSecondary;
+        label3 = ts.textTertiary;
+        valueLabel = ts.textSecondary;
+        chevron = ts.textTertiary;
     }
 
     private static float glassTintAlpha(float densT, boolean light) {
