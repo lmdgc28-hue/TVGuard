@@ -65,14 +65,14 @@
     <string name="diag_usage_unavailable">Usage statistics are unavailable.</string>
     <string name="diag_usage_loading">Loading usage statistics…</string>
     <string name="diag_usage_note">Only third-party apps with records are shown. Review suggestions in context.</string>
-    <string name="diag_usage_last">Last used %1$s · About %2$d min in foreground</string>
+    <string name="diag_usage_last">Last used %1$s, About %2$d min in foreground</string>
     <string name="diag_usage_review">Unused for 7 days. Consider reviewing.</string>
     <string name="diag_usage_settings">Open local settings</string>
-    <string name="diag_pair">%1$s · %2$s</string>
+    <string name="diag_pair">%1$s, %2$s</string>
     <string name="diag_usage_row">%1$s\n%2$s</string>
     <string name="diag_usage_row_review">%1$s\n%2$s\n%3$s</string>
     <string name="diag_hud_never">never cleaned</string>
-    <string name="diag_hud_fmt">Avail %1$s MiB · %2$s · Last clean %3$s</string>
+    <string name="diag_hud_fmt">Avail %1$s MiB, %2$s, Last clean %3$s</string>
     <string name="diag_hud_on_msg">Minimal HUD on (top-right in app, focus-free)</string>
     <string name="diag_hud_off_msg">Minimal HUD off</string>
     <string name="diag_hud_ago_sec">%1$ds</string>
@@ -96,7 +96,7 @@
     <string name="diag_net_latency">Network latency (gateway)</string>
     <string name="diag_ms_fmt">%1$.1f ms</string>
     <string name="diag_sparkline_empty">No trend samples yet</string>
-    <string name="diag_adb_level_fmt">ADB level: %1$s · Read-only: %2$s · Root: %3$s</string>
+    <string name="diag_adb_level_fmt">ADB level: %1$s, Read-only: %2$s, Root: %3$s</string>
     <string name="diag_read_only_on_hint">Read-only protection is on: mutating commands are blocked.</string>
     <string name="diag_export_private">Export to private folder (no picker)</string>
     <string name="diag_export_saf">Choose location to export (SAF)</string>
@@ -112,8 +112,8 @@
     <string name="diag_quick_flags_off">Feature flag is off: enable it in Settings first</string>
     <string name="diag_trend_24h_fmt">Last 24h: %1$s</string>
     <string name="diag_trend_7d_fmt">Last 7d: %1$s</string>
-    <string name="diag_trend_json_fmt">Runs %1$d · avg expected %2$d MiB / PSS %3$d MiB / avail delta %4$d MiB · below-expected/limited %5$d · failed cmds %6$d</string>
-    <string name="diag_last_clean_fmt">Last clean: stage %1$s · targets %2$d · ok %3$d · failed cmds %4$d · expected %5$d / PSS %6$d / avail delta %7$d MiB · %8$s</string>
+    <string name="diag_trend_json_fmt">Runs %1$d, avg expected %2$d MiB / PSS %3$d MiB / avail delta %4$d MiB, below-expected/limited %5$d, failed cmds %6$d</string>
+    <string name="diag_last_clean_fmt">Last clean: stage %1$s, targets %2$d, ok %3$d, failed cmds %4$d, expected %5$d / PSS %6$d / avail delta %7$d MiB, %8$s</string>
     <string name="diag_honesty_explain">Honest feedback: estimated release is ~45% of cleanable PSS; MemAvailable also depends on page cache and background work, so BELOW_EXPECTED / NO_EFFECT are reported honestly.</string>
     <string name="diag_paths_title">Dual backend architecture (ADB primary / Root opt-in)</string>
     <string name="diag_root_master">Root (su) fallback master switch</string>
@@ -129,12 +129,12 @@
     <string name="diag_sim_recover">Clear simulation and run explicit reconnect probe</string>
     <string name="diag_clear_fallback">Dismiss fallback banner</string>
     <string name="diag_audit_title">Recent whitelisted command audit (up to 30, redacted)</string>
-    <string name="diag_audit_row_fmt">%1$s · %2$s · exit=%3$d · %4$s · backend=%5$s</string>
+    <string name="diag_audit_row_fmt">%1$s, %2$s, exit=%3$d, %4$s, backend=%5$s</string>
     <string name="diag_fallback_banner_fmt">Fallback notice: %1$s</string>
-    <string name="diag_level_caps_fmt">Level %1$s · UID %2$d · am/pm/dumpsys=%3$s/%4$s/%5$s · ping/logcat/settings=%6$s/%7$s/%8$s
+    <string name="diag_level_caps_fmt">Level %1$s, UID %2$d, am/pm/dumpsys=%3$s/%4$s/%5$s, ping/logcat/settings=%6$s/%7$s/%8$s
 Detail: %9$s</string>
     <string name="diag_sim_active_fmt">Simulated disconnect active, about %1$ds remaining</string>
-    <string name="diag_watchdog_fmt">Heartbeat watchdog: last beat %1$ds ago · service recoveries in 1h: %2$d · auto-recover switch %3$s (app service only, never TV reboot)</string>
+    <string name="diag_watchdog_fmt">Heartbeat watchdog: last beat %1$ds ago, service recoveries in 1h: %2$d, auto-recover switch %3$s (app service only, never TV reboot)</string>
     <string name="diag_circuit_fmt">Cleanup circuit breaker: %1$d app(s) tripped; running a manual checkup re-includes all of them.</string>
     <string name="diag_debloat_intro">Debloat: safety gate always protects Launcher, IME, Wi-Fi/network, system core, HAL and cast receivers. Snapshots are written before disable; failures roll back and can be restored individually or all at once.</string>
     <string name="diag_debloat_scan">Scan candidates (read-only scan + safety gate)</string>
@@ -150,23 +150,23 @@ Detail: %9$s</string>
     <string name="diag_gate_pass">Allowed</string>
     <string name="diag_gate_block">Protected (blocked)</string>
     <string name="diag_item_state_fmt">%1$s (%2$s)
-%3$s · Last used: %4$s</string>
+%3$s, Last used: %4$s</string>
     <string name="diag_state_enabled">Enabled</string>
     <string name="diag_state_disabled">Disabled</string>
     <string name="diag_never_used">No record</string>
-    <string name="diag_scan_summary_fmt">Candidates %1$d · allowed %2$d · gate-protected %3$d · restorable snapshots %4$d</string>
+    <string name="diag_scan_summary_fmt">Candidates %1$d, allowed %2$d, gate-protected %3$d, restorable snapshots %4$d</string>
     <string name="diag_profile_intro">App profiles and background advice are suggestions only. Storage analysis is read-only and never auto-deletes user data.</string>
     <string name="diag_profile_scan">Scan app profiles &amp; unused-app advice</string>
     <string name="diag_storage_scan">Scan storage / cache / APK residue (read-only)</string>
-    <string name="diag_storage_summary_fmt">Free %1$d MiB / total %2$d MiB · app cache ~%3$d MiB · %4$d residue hints (%5$d packages denied stats)</string>
-    <string name="diag_storage_row_fmt">%1$s · cache %2$d MiB / data %3$d MiB / APK %4$d MiB</string>
+    <string name="diag_storage_summary_fmt">Free %1$d MiB / total %2$d MiB, app cache ~%3$d MiB, %4$d residue hints (%5$d packages denied stats)</string>
+    <string name="diag_storage_row_fmt">%1$s, cache %2$d MiB / data %3$d MiB / APK %4$d MiB</string>
     <string name="diag_profile_row_fmt">%1$s
-Tags: %2$s · Advice: %3$s · procs %4$d / fg-svc %5$d · cache %6$d MiB</string>
+Tags: %2$s, Advice: %3$s, procs %4$d / fg-svc %5$d, cache %6$d MiB</string>
     <string name="diag_bg_limit_action">Restrict background (AppOps ignore, reversible)</string>
     <string name="diag_bg_limit_confirm">Save current AppOps mode snapshot for %1$s, then set to ignore. Restore from snapshot anytime. Continue?</string>
     <string name="diag_health_intro">Health insights: network quality verdict, Private DNS assist (confirm + snapshot), thermalservice fallback, 2-minute post-clean log attribution (separate from own crash/), and read-only AFR detection.</string>
     <string name="diag_net_probe">Probe gateway &amp; DNS latency / jitter / loss</string>
-    <string name="diag_net_fmt">Gateway %1$s ms · DNS %2$s ms · jitter %3$s ms · loss %4$s%% · resolve %5$s ms
+    <string name="diag_net_fmt">Gateway %1$s ms, DNS %2$s ms, jitter %3$s ms, loss %4$s%%, resolve %5$s ms
 Verdict: %6$s</string>
     <string name="diag_net_verdict_4k">Ready for 4K streaming (low latency/jitter, minimal loss)</string>
     <string name="diag_net_verdict_hd">Suitable for 1080p streaming</string>
@@ -179,11 +179,11 @@ Verdict: %6$s</string>
     <string name="diag_thermal_btn">thermalservice fallback &amp; thermal pressure check</string>
     <string name="diag_thermal_patrol_fmt">Patrol policy: thermal status %1$d, base interval %2$ds; interval stretches automatically under thermal pressure.</string>
     <string name="diag_syslog_btn">Read key system log lines &amp; 2-minute post-clean attribution</string>
-    <string name="diag_syslog_fmt">FATAL %1$d · ANR %2$d · LMK %3$d · am_kill %4$d · TVGuard tag lines %5$d · within 2 min after last clean %6$d (system logcat filter, not app crash/)</string>
+    <string name="diag_syslog_fmt">FATAL %1$d, ANR %2$d, LMK %3$d, am_kill %4$d, TVGuard tag lines %5$d, within 2 min after last clean %6$d (system logcat filter, not app crash/)</string>
     <string name="diag_syslog_row_fmt">%1$s%2$s</string>
     <string name="diag_tag_after_clean">[within 2m after clean] </string>
     <string name="diag_afr_detect">AFR read-only check (screen refresh rate / content fps / mode)</string>
-    <string name="diag_afr_fmt">Screen %1$s Hz · content %2$s fps · AFR mode %3$s · verdict %4$s</string>
+    <string name="diag_afr_fmt">Screen %1$s Hz, content %2$s fps, AFR mode %3$s, verdict %4$s</string>
     <string name="diag_afr_set_entry">Change AFR mode (confirmation entry)</string>
     <string name="diag_afr_choose">Choose AFR mode (prior value snapshotted; do not confirm on test device)</string>
     <string name="diag_afr_mode_btn_fmt">AFR mode %1$d</string>
@@ -209,16 +209,16 @@ Verdict: %6$s</string>
     <string name="diag_clean_a_confirm_msg">Stage A uses am kill on non-protected background cached processes (does not force-stop services). Shows expected reclaim before and expected vs measured result after. Confirm?</string>
     <string name="diag_restore_all_confirm_msg">Restore all open snapshots (re-enable disabled apps, revert AppOps / Private DNS). Items not in snapshots are untouched. Confirm?</string>
     <string name="diag_home_sec_backend">Dual backend &amp; run modes</string>
-    <string name="diag_home_sec_clean">Clean &amp; checkup · expected vs measured</string>
+    <string name="diag_home_sec_clean">Clean &amp; checkup, expected vs measured</string>
     <string name="diag_home_sec_net">Network &amp; thermal quick view</string>
     <string name="diag_home_sec_gate">Safety gates, breaker &amp; snapshots</string>
     <string name="diag_home_sec_log_afr">System log attribution &amp; AFR</string>
     <string name="diag_home_sec_govern">App profiles &amp; storage summary</string>
-    <string name="diag_home_sec_safety">Safety fallback &amp; export (never reboots · never changes timing)</string>
-    <string name="diag_home_gate_fmt">Circuit-tripped apps: %1$d · restorable snapshots: %2$d</string>
+    <string name="diag_home_sec_safety">Safety fallback &amp; export (never reboots, never changes timing)</string>
+    <string name="diag_home_gate_fmt">Circuit-tripped apps: %1$d, restorable snapshots: %2$d</string>
     <string name="diag_home_gate_probe_fmt">Safety gate self-check done: %1$d allowed, %2$d blocked (open Debloat page for per-item codes).</string>
     <string name="diag_home_profile_fmt">App profiles: top %1$d candidates scanned (open Profile detail for full list).</string>
-    <string name="diag_home_storage_fmt">Storage free %1$d MiB · app cache ~%2$d MiB · %3$d residue hints (never auto-deletes user data)</string>
+    <string name="diag_home_storage_fmt">Storage free %1$d MiB, app cache ~%2$d MiB, %3$d residue hints (never auto-deletes user data)</string>
     <string name="diag_home_more_health">More health &amp; DNS options</string>
     <string name="diag_home_more_debloat">Debloat candidates &amp; single restore</string>
     <string name="diag_home_more_paths">Capability matrix / sim tests / audit</string>
@@ -229,11 +229,11 @@ Verdict: %6$s</string>
     <string name="diag_home_storage_limited">Note: storage stats permission limited; app cache value incomplete (never auto-deletes)</string>
     <string name="diag_action_done">Action completed</string>
     <string name="diag_action_failed_fmt">Action not completed (%1$s)</string>
-    <string name="diag_applied_fmt">Applied: %1$s · %2$s</string>
+    <string name="diag_applied_fmt">Applied: %1$s, %2$s</string>
     <string name="diag_timeout_final">Main process did not reply within 25s; the task may still be running. Retry or check the diagnostics overview.</string>
     <string name="diag_result_ok">Result</string>
     <string name="diag_result_failed">Action not completed</string>
-    <string name="diag_l2_overview_sub">Status summary · live metrics · quick checkup and export</string>
+    <string name="diag_l2_overview_sub">Status summary, live metrics, quick checkup and export</string>
     <string name="diag_overview_quick_title">Quick actions</string>
     <string name="diag_overview_hint">More pages (ADB/Root, clean checkup, debloat review, profiles &amp; storage, health, crash records) are separate entries under Safety &amp; diagnostics.</string>
     <string name="diag_l2_paths_title">ADB / Root dual path</string>
@@ -251,16 +251,16 @@ Verdict: %6$s</string>
     <string name="diag_l2_usage_title">App usage</string>
     <string name="diag_l2_usage_sub">Last-used time and long-unused apps (off by default)</string>
     <string name="diag_overview_status_title">Status summary</string>
-    <string name="diag_overview_gate_title">Safety gate · snapshots</string>
+    <string name="diag_overview_gate_title">Safety gate, snapshots</string>
     <string name="diag_overview_watch_title">Watchdog heartbeat</string>
-    <string name="diag_gate_summary_fmt">Circuit %1$d open · %2$d restorable snapshots</string>
-    <string name="diag_watch_summary_fmt">Heartbeat %1$ds · %2$d restarts/1h · auto-recover %3$s</string>
+    <string name="diag_gate_summary_fmt">Circuit %1$d open, %2$d restorable snapshots</string>
+    <string name="diag_watch_summary_fmt">Heartbeat %1$ds, %2$d restarts/1h, auto-recover %3$s</string>
     <string name="diag_sec_network">Network &amp; DNS</string>
     <string name="diag_sec_thermal">Thermal &amp; fallback</string>
     <string name="diag_sec_syslog">System log attribution</string>
     <string name="diag_sec_afr">Display refresh rate (AFR)</string>
     <string name="diag_sec_paths_switch">Dual-path switches</string>
-    <string name="diag_sec_paths_sim">L2 / L3 simulation &amp; circuit</string>
+    <string name="diag_sec_paths_sim">Circuit Breaker &amp; Protection</string>
     <string name="diag_sec_audit">Audit trail</string>
     <string name="diag_sec_clean_records">Latest checkup records</string>
     <string name="diag_sec_trend_records">Trend comparison (24h / 7d)</string>
@@ -271,7 +271,7 @@ Verdict: %6$s</string>
     <string name="diag_sec_crash_records">Crash &amp; exception records</string>
     <string name="diag_sec_debloat">Debloat &amp; safety gates</string>
     <string name="diag_sec_usage">Usage records</string>
-    <string name="diag_scan_idle">Not probed yet · press the button below</string>
+    <string name="diag_scan_idle">Not probed yet, press the button below</string>
 
     <string name="diag_nav_overview">Overview</string>
     <string name="diag_nav_quick">Checkup</string>
@@ -310,4 +310,5 @@ Verdict: %6$s</string>
 
     <string name="diag_usage_enable">Enable app usage (on-device only)</string>
     <string name="diag_usage_disable">Disable app usage</string>
+    <string name="diag_search_hint">Type a setting name</string>
 </resources>

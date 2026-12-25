@@ -24,12 +24,7 @@ final class OverlayRenderer {
         c.translate(640f, 355f); c.scale(sc, sc); c.translate(-640f, -355f);
 
         float l = 400f, t = 196f, r = 880f, b = 514f;
-        // Soft shadow under sheet (for flat iOS 18 as well)
-        k.round(c, l + 2f, t + 12f, r - 2f, b + 18f, 30f, 0x22000000);
-        k.card(c, l, t, r, b, UiTokens.R_LG + 8f);
-        if (pal.glass) {
-            k.round(c, l, t, r, b, UiTokens.R_LG + 8f, pal.light ? 0xD8FFFFFF : 0xD81C1E26);
-        }
+        drawGlassSheet(k, c, l, t, r, b, UiTokens.R_XL, pal);
 
         int accent = (confirmKind == 4 || confirmKind == 9) ? pal.red : pal.accent;
         int soft = (confirmKind == 4 || confirmKind == 9) ? pal.redSoft : pal.accentSoft;
@@ -61,6 +56,17 @@ final class OverlayRenderer {
         c.restore();
     }
 
+    /** 真半透明磨砂弹窗板：底层页面已由 BackdropBlur 虚化，卡片本身再透一层柔光与折射亮边（不再是实心白盒）。 */
+    private void drawGlassSheet(CanvasKit k, Canvas c, float l, float t, float r, float b, float rad, Palette pal) {
+        if (pal.glass) {
+            k.round(c, l + 6f, t + 12f, r - 6f, b + 16f, rad, pal.light ? 0x14000000 : 0x2E000000);
+            k.round(c, l, t, r, b, rad, pal.light ? 0xBFF8F3EB : 0xB52A303D);
+            k.strokeRound(c, l, t, r, b, rad, pal.light ? 0xBFFFFFFF : 0x45FFFFFF, UiTokens.STROKE_HAIRLINE);
+        } else {
+            k.card(c, l, t, r, b, UiTokens.R_LG);
+        }
+    }
+
     private static final String[] MODE_LABELS = {"浅色", "深色", "自动"};
     private static final String[] STYLE_LABELS = {"iOS 18 扁平", "iOS 27 玻璃"};
 
@@ -79,9 +85,7 @@ final class OverlayRenderer {
         c.translate(640f, 362f); c.scale(sc, sc); c.translate(-640f, -362f);
 
         float l = 306f, t = 86f, r = 974f, b = 604f;
-        k.round(c, l + 2f, t + 12f, r - 2f, b + 16f, UiTokens.R_XL, 0x22000000);
-        k.card(c, l, t, r, b, UiTokens.R_XL);
-        if (pal.glass) k.round(c, l, t, r, b, UiTokens.R_XL, pal.light ? 0xD8FFFFFF : 0xDC1C1E26);
+        drawGlassSheet(k, c, l, t, r, b, UiTokens.R_XL, pal);
 
         k.txtBoxL(c, "外观与壁纸", 350f, 136f, 584f, UiTokens.FS_HEADLINE, pal.label, 2);
         k.txtBoxL(c, "苹果官方浅色 / 深色 / 自动，iOS 18 与 iOS 27 双风格", 350f, 166f, 584f, UiTokens.FS_BODY, pal.label2, 0);
@@ -91,11 +95,14 @@ final class OverlayRenderer {
         int groupBg = pal.glass ? (pal.light ? 0xB0FFFFFF : 0xB022242E) : (pal.light ? 0xFFF6F6F8 : 0xFF2A2A2E);
         k.round(c, gl, gt, gr, gt + 4f * rh, 22f, groupBg);
 
-        // ONE smooth focus indicator gliding across all 4 rows (soft tint + crisp neutral outline, zero blue)
+        for (int rIdx = 1; rIdx < 4; rIdx++) {
+            k.line(c, gl + 24f, gt + rIdx * rh, gr - 24f, gt + rIdx * rh, pal.groupSep, UiTokens.STROKE_HAIRLINE);
+        }
+        // ONE smooth focus indicator gliding across all 4 rows (frosted highlight + unified focusRing)
         float cyFocus = gt + rh * 0.5f + Colors.clamp01(styleRowAnim / 3f) * (3f * rh);
-        k.round(c, gl + 5f, cyFocus - 30f, gr - 5f, cyFocus + 30f, 16f,
-                pal.light ? 0xCCFFFFFF : 0x26FFFFFF);
-        k.strokeRound(c, gl + 5f, cyFocus - 30f, gr - 5f, cyFocus + 30f, 16f, pal.focusRing, 2.2f);
+        k.round(c, gl + 5f, cyFocus - 30f, gr - 5f, cyFocus + 30f, UiTokens.R_MD,
+                pal.light ? 0xB8FFFFFF : 0x2AFFFFFF);
+        k.focusRing(c, gl + 5f, cyFocus - 30f, gr - 5f, cyFocus + 30f, UiTokens.R_MD, a);
 
         // Row 0 & Row 1: label left, segmented control right (label contrast always >= 10:1)
         float row0Cy = gt + rh * 0.5f, row1Cy = gt + rh * 1.5f;
@@ -117,8 +124,8 @@ final class OverlayRenderer {
         k.chevronR(c, gr - 24f, row3Cy, pal.chevron);
 
         k.txtBoxL(c, summaryText, 350f, 504f, 580f, UiTokens.FS_CAPTION, pal.label2, 0);
-        String hint = row >= 2 ? "↑↓ 选择设置项    OK 键进入    返回键关闭面板"
-                : "↑↓ 选择设置项    ←→ 或 OK 切换选项    返回键关闭面板";
+        String hint = row >= 2 ? "↑↓ 选择    OK 进入    返回关闭"
+                : "↑↓ 选择    ←→ 切换    OK 确认";
         k.txtBoxL(c, hint, 350f, 552f, 580f, UiTokens.FS_CAPTION, pal.label, 1);
 
         c.restore();

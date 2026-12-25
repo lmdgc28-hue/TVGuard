@@ -38,7 +38,7 @@ final class SettingsSearch {
         layout.setOrientation(LinearLayout.VERTICAL);
         EditText query = new EditText(activity);
         query.setSingleLine(true);
-        query.setHint(R.string.diag_search);
+        query.setHint(R.string.diag_search_hint);
         UiTokens.applyText(activity, query, UiTokens.FS_BODY, theme.text, 0);
         query.setHintTextColor(theme.text2);
         query.setPadding(dp(activity, 14), dp(activity, 10), dp(activity, 14), dp(activity, 10));
@@ -58,8 +58,9 @@ final class SettingsSearch {
         for (int c = 0; c < Params.ITEMS.length; c++) for (int i = 0; i < Params.ITEMS[c].length; i++) {
             Params.Spec spec = Params.ITEMS[c][i];
             if ("settings_search".equals(spec.key)) continue;
-            String label = Params.CAT_NAMES[c] + " · " + spec.title;
-            all.add(new Match(c, i, label, label + " " + spec.sub));
+            String label = spec.title;
+            String searchable = Params.CAT_NAMES[c] + " " + spec.title + " " + spec.sub;
+            all.add(new Match(c, i, label, searchable));
         }
         shown.addAll(all);
         final ArrayAdapter<Match> adapter = new ArrayAdapter<Match>(activity, android.R.layout.simple_list_item_1, shown) {

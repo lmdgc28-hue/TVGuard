@@ -208,7 +208,7 @@ final class Palette {
 
     private static float glassTintAlpha(float densT, boolean light) {
         // tvOS-style vibrant frosted material: bright/calm enough for 10-foot legibility, still translucent
-        return (light ? 0.56f : 0.44f) + densT * (light ? 0.36f : 0.40f);
+        return (light ? 0.34f : 0.30f) + densT * (light ? 0.30f : 0.34f);
     }
 
     private static int alphaByte(float a) {
@@ -392,10 +392,20 @@ final class Palette {
     }
 
     /** 多层柔和漫射阴影（无硬边条带感）。 */
+    private Shader softShadowShader;
+    private boolean shadowLightCached;
     private void drawSoftShadow(Canvas c, float l, float t, float r, float b, float rad) {
-        shadowPaint.setColor(light ? 0x1A101018 : 0x38101018);
-        rf.set(l, t + 4f, r, b + 10f);
-        c.drawRoundRect(rf, rad + 4f, rad + 4f, shadowPaint);
+        // 柔和漫射环境阴影：单位渐变预建一次、矩阵映射，零逐帧分配；横向略内收，纵向渐隐无硬边
+        if (softShadowShader == null || shadowLightCached != light) {
+            shadowLightCached = light;
+            softShadowShader = new LinearGradient(0f, 0f, 0f, 1f,
+                    new int[]{light ? 0x14000000 : 0x28000000, light ? 0x0A000000 : 0x18000000, 0x00000000},
+                    new float[]{0f, 0.38f, 1f}, Shader.TileMode.CLAMP);
+        }
+        setUnitRectShader(shadowPaint, softShadowShader, l, b - 6f, r, b + 16f, unitMat);
+        rf.set(l + 6f, t + 4f, r - 6f, b + 16f);
+        c.drawRoundRect(rf, rad, rad, shadowPaint);
+        shadowPaint.setShader(null);
     }
 
     private void applyBlurShaderMatrix(Paint paint, float l, float t, float r, float b) {

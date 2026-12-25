@@ -94,15 +94,28 @@ final class Icons {
                 c.drawLine(cx - s * 0.2f, cy, cx - s * 0.2f, cy + s * 0.55f, p);
                 c.drawLine(cx + s * 0.2f, cy, cx + s * 0.2f, cy + s * 0.55f, p);
                 break;
-            case GEAR:
-                k.arcRf.set(cx - s * 0.48f, cy - s * 0.48f, cx + s * 0.48f, cy + s * 0.48f);
-                c.drawCircle(cx, cy, s * 0.45f, p);
+            case GEAR: {
+                path.reset();
+                path.setFillType(Path.FillType.EVEN_ODD);
+                double da = Math.PI * 2.0 / 8.0;
+                float rIn = s * 0.66f, rOut = s * 0.96f;
                 for (int i = 0; i < 8; i++) {
-                    double a = i * Math.PI / 4.0;
-                    float c1 = (float) Math.cos(a), s1 = (float) Math.sin(a);
-                    c.drawLine(cx + c1 * s * 0.55f, cy + s1 * s * 0.55f, cx + c1 * s * 0.95f, cy + s1 * s * 0.95f, p);
+                    double a = i * da - Math.PI * 0.5;
+                    double p0 = a - da * 0.5, p1 = a - da * 0.17, p2 = a + da * 0.17, p3 = a + da * 0.5;
+                    float x0 = (float) (cx + Math.cos(p0) * rIn), y0 = (float) (cy + Math.sin(p0) * rIn);
+                    if (i == 0) path.moveTo(x0, y0); else path.lineTo(x0, y0);
+                    path.lineTo((float) (cx + Math.cos(p1) * rOut), (float) (cy + Math.sin(p1) * rOut));
+                    path.lineTo((float) (cx + Math.cos(p2) * rOut), (float) (cy + Math.sin(p2) * rOut));
+                    path.lineTo((float) (cx + Math.cos(p3) * rIn), (float) (cy + Math.sin(p3) * rIn));
                 }
+                path.close();
+                path.addCircle(cx, cy, s * 0.34f, Path.Direction.CW);
+                Paint.Style prevStyle = p.getStyle();
+                p.setStyle(Paint.Style.FILL);
+                c.drawPath(path, p);
+                p.setStyle(prevStyle);
                 break;
+            }
             case BT:
                 path.reset();
                 path.moveTo(cx - s * 0.45f, cy - s * 0.45f);

@@ -28,10 +28,10 @@ final class DiagTheme {
         white = 0xFFFFFFFF;
         pageTop = s.canvas;
         pageBottom = s.canvas;
-        card = glass ? (light ? 0xF7FFFFFF : 0xF2232833) : s.surface;
-        cardSoft = glass ? (light ? 0xE6FFFFFF : 0xD92B313D) : s.elevated2;
+        card = glass ? (light ? 0xD9FFFFFF : 0xCC222834) : s.surface;
+        cardSoft = glass ? (light ? 0xB8FFFFFF : 0xB02B313D) : s.elevated2;
         cardStroke = s.stroke;
-        inset = s.elevated2;
+        inset = glass ? (light ? 0xD9F1EEE7 : 0xFF2B3242) : s.elevated2;
         sep = s.stroke;
         text = s.textPrimary;
         text2 = s.textSecondary;
@@ -55,19 +55,20 @@ final class DiagTheme {
     /** 面板整页背景：纯色 UiTokens.canvas + R-XL 圆角 + 细描边，与主界面暖沙底色一致。 */
     GradientDrawable pageBackground(Context ctx) {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(canvas);
+        // 半透明暖沙玻璃底：OverlayScaffold 下层已是磨砂模糊页面，透出柔光与色彩渐变
+        d.setColor(glass ? (light ? 0xE2F8F2E9 : 0xE21E2430) : canvas);
         d.setCornerRadius(DesignTokens.dp(ctx, UiTokens.R_XL));
-        d.setStroke(DesignTokens.dp(ctx, 1), light ? 0x40FFFFFF : 0x22FFFFFF);
+        d.setStroke(DesignTokens.dp(ctx, 1), light ? 0x99FFFFFF : 0x2EFFFFFF);
         return d;
     }
 
-    /** OverlayScaffold 容器背景：panel 用 canvas，modal 用 surface/card 纯色（去掉不匹配的渐变）。 */
+    /** OverlayScaffold 容器背景：panel 与 modal 均为半透明玻璃材质（iOS 27 vibrancy），iOS 18 保持纯平。 */
     GradientDrawable modalBackground(Context ctx, boolean panel) {
         if (panel) return pageBackground(ctx);
         GradientDrawable d = new GradientDrawable();
-        d.setColor(glass ? card : surface);
+        d.setColor(glass ? (light ? 0xE8FFFFFF : 0xE6232834) : surface);
         d.setCornerRadius(DesignTokens.dp(ctx, UiTokens.R_XL));
-        d.setStroke(DesignTokens.dp(ctx, 1), cardStroke);
+        d.setStroke(DesignTokens.dp(ctx, 1), light ? 0x99FFFFFF : 0x2EFFFFFF);
         return d;
     }
 }

@@ -308,7 +308,7 @@ final class DiagnosticPanel {
                 new int[]{android.R.attr.state_focused},
                 new int[]{android.R.attr.state_pressed},
                 new int[]{}
-        }, new int[]{theme.accent, theme.accent, normalText}));
+        }, new int[]{theme.light ? theme.accent : 0xFFFFFFFF, theme.light ? theme.accent : 0xFFFFFFFF, normalText}));
         b.setBackground(normalBg);
         b.setOnFocusChangeListener((v, focus) -> {
             v.setBackground(focus ? focusDrawable(UiTokens.R_FULL) : normalBg);
@@ -348,7 +348,7 @@ final class DiagnosticPanel {
         statusBox.setMinHeight(dp(48));
         statusBox.setPadding(dp(DesignTokens.MD), dp(10), dp(DesignTokens.MD), dp(10));
         statusBox.setLineSpacing(dp(2), 1.05f);
-        statusBox.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, 16, 1));
+        statusBox.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, UiTokens.R_MD, 1));
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(-1, -2);
         sLp.setMargins(0, dp(2), 0, dp(DesignTokens.XS));
         content.addView(statusBox, sLp);
@@ -359,8 +359,8 @@ final class DiagnosticPanel {
         LinearLayout metricRow = row();
         for (int i = 0; i < 4; i++) {
             LinearLayout card = column();
-            card.setPadding(dp(DesignTokens.SM), dp(DesignTokens.SM), dp(DesignTokens.SM), dp(DesignTokens.XS));
-            card.setBackground(boxBg(theme.card, theme.cardStroke, 20, 1));
+            card.setPadding(dp(UiTokens.SP3), dp(UiTokens.SP3), dp(UiTokens.SP3), dp(UiTokens.SP3));
+            card.setBackground(boxBg(theme.card, theme.cardStroke, UiTokens.R_MD, 1));
             card.addView(label(names[i], DesignTokens.SMALL_SP, theme.text2));
             metricValues[i] = label(R.string.diag_unavailable, DesignTokens.BODY_SP, theme.text);
             metricValues[i].setTypeface(UiTokens.typeface(2));
@@ -380,15 +380,7 @@ final class DiagnosticPanel {
                 button(R.string.diag_clean_a, v -> confirm(activity.getString(R.string.diag_clean_a), cleanConfirmText(false), activity.getString(R.string.diag_confirm),
                         () -> runRemote("panel_clean_a", "action.json", obj -> { showActionToast(obj); requestStatusRefresh(null); refreshCleanLabels(obj); }))));
         cardRow(secQuick,
-                button(R.string.diag_clean_ab, v -> confirm(activity.getString(R.string.diag_clean_ab), cleanConfirmText(true), activity.getString(R.string.diag_confirm),
-                        () -> runRemote("panel_clean_ab", "action.json", obj -> { showActionToast(obj); requestStatusRefresh(null); refreshCleanLabels(obj); }))),
-                button(R.string.diag_stage_c, v -> confirm(activity.getString(R.string.diag_stage_c), activity.getString(R.string.diag_ff_high_risk_confirm, activity.getString(R.string.diag_stage_c)),
-                        activity.getString(R.string.diag_confirm), () -> runRemote("panel_do_stage_c", "action.json", obj -> { showActionToast(obj); requestStatusRefresh(null); refreshCleanLabels(obj); }))));
-        cardRow(secQuick,
-                button(R.string.diag_export_private, v -> activity.exportDiagnosticsToPrivate()),
-                button(R.string.diag_export_saf, v -> export()));
-        cardRow(secQuick,
-                button(R.string.diag_selftest, v -> runRemote("panel_do_selftest", "action.json", obj -> { showActionToast(obj); requestStatusRefresh(null); })),
+                button(R.string.diag_export_saf, v -> export()),
                 button(R.string.diag_open_emergency, v -> confirmEmergency()));
         LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(-1, -2);
         qlp.setMargins(0, dp(DesignTokens.XS), 0, dp(DesignTokens.SM));
@@ -686,15 +678,6 @@ final class DiagnosticPanel {
 
         // 模拟与熔断
         LinearLayout secSim = sectionCard(R.string.diag_sec_paths_sim);
-        TextView simNote = label(R.string.diag_sim_section, DesignTokens.SMALL_SP, theme.orange);
-        simNote.setPadding(dp(4), dp(2), dp(4), dp(2));
-        inCard(secSim, simNote, 0, 2);
-        addActionRowTo(secSim,
-                button(R.string.diag_sim_l2, v -> runRemote("panel_do_sim_l2", "status.json", obj -> requestStatusRefresh(this::renderPathsStatus))),
-                button(R.string.diag_l2_policy_probe, v -> runRemote("panel_l2_probe", "action.json", obj -> showActionDialog(obj))));
-        addActionRowTo(secSim,
-                button(R.string.diag_sim_l3, v -> runRemote("panel_do_sim_l3", "status.json", obj -> requestStatusRefresh(this::renderPathsStatus))),
-                button(R.string.diag_sim_recover, v -> runRemote("panel_do_sim_clear", "status.json", obj -> requestStatusRefresh(this::renderPathsStatus))));
         circuitBox = label("", DesignTokens.SMALL_SP, theme.text);
         insetify(circuitBox);
         circuitBox.setMinHeight(dp(40));
@@ -885,7 +868,7 @@ final class DiagnosticPanel {
             @Override public String bind(int position) {
                 DebItem d = list.get(position);
                 String state = activity.getString(d.enabled ? R.string.diag_state_enabled : R.string.diag_state_disabled)
-                        + " · " + (d.gateOk ? activity.getString(R.string.diag_gate_pass) : d.gate);
+                        + "，" + (d.gateOk ? activity.getString(R.string.diag_gate_pass) : d.gate);
                 String last = d.lastUsed > 0 ? DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(d.lastUsed))
                         : activity.getString(R.string.diag_never_used);
                 return activity.getString(R.string.diag_item_state_fmt, d.label, d.pkg, state, last);
@@ -1640,7 +1623,7 @@ final class DiagnosticPanel {
         }
         if (!ok) {
             String ec = obj.optString("errorClass", "").trim();
-            if (!ec.isEmpty() && !msg.contains(ec)) msg = msg + " · " + ec;
+            if (!ec.isEmpty() && !msg.contains(ec)) msg = msg + "，" + ec;
         }
         feedback((ok ? "✓ " : "✗ ") + msg);
     }
@@ -1823,7 +1806,7 @@ final class DiagnosticPanel {
                 new int[]{android.R.attr.state_pressed},
                 new int[]{android.R.attr.state_selected},
                 new int[]{}
-        }, new int[]{theme.accent, theme.accent, theme.accent, theme.text});
+        }, new int[]{theme.light ? theme.accent : 0xFFFFFFFF, theme.light ? theme.accent : 0xFFFFFFFF, theme.accent, theme.text});
     }
 
     private StateListDrawable rowBackground() {

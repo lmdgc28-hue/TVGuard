@@ -64,7 +64,7 @@ final class ScreenModel {
         float avRatio = ratio;
         availNumText = String.format(Locale.US, "%.2f", avail / 1048576f);
         availPctText = Math.round(ratio * 100f) + "%";
-        availSubText = String.format(Locale.US, "可用 %s GiB · 已用 %.2f GiB", availNumText, Math.max(0L, totalKb - avail) / 1048576f);
+        availSubText = String.format(Locale.US, "可用 %s GiB，已用 %.2f GiB", availNumText, Math.max(0L, totalKb - avail) / 1048576f);
         dmaNumText = String.valueOf(Math.round(dma / 1024f));
 
         int n = history.size();
@@ -122,8 +122,8 @@ final class ScreenModel {
         btAutoOn = st.num("bt_auto", 0L) == 1L;
         btStatusText = btConnected ? "已连接" : ("CONNECTING".equals(bts) ? "正在连接…" : "当前未连接");
         btDescText = btAutoOn
-                ? (btConnected ? "空闲时允许断开 · 播放开始后自动回连" : "播放开始后自动回连 · 也可手动连接")
-                : "自动回连已关闭 · 可手动连接音箱";
+                ? (btConnected ? "空闲时允许断开，播放开始后自动回连" : "播放开始后自动回连，也可手动连接")
+                : "自动回连已关闭，可手动连接音箱";
         btResultText = GuardState.btResultLabel(st.get("result", ""));
 
         paused = st.num("paused", 0L) == 1L;
@@ -131,7 +131,7 @@ final class ScreenModel {
         String pmLabel = pm.equals("eco") ? "省电" : pm.equals("turbo") ? "灵敏" : "均衡";
         String exp = st.get("exp_mode", "protect");
         String expLabel = exp.equals("active") ? "积极提醒" : exp.equals("balanced") ? "均衡提醒" : "体验优先";
-        subtitleText = expLabel + " · " + pmLabel + "模式 · 每 " + st.num("interval", 60L) + " 秒巡检";
+        subtitleText = expLabel + "，" + pmLabel + "模式，每 " + st.num("interval", 60L) + " 秒巡检";
 
         float availAx = Math.max(524288f, totalKb * 0.75f), dmaAx = Math.max(262144f, swTotKb);
         if (n > 0) {
@@ -153,19 +153,19 @@ final class ScreenModel {
             }
             legendAvail = la;
             legendDma = ld;
-            trendScaleText = String.format(Locale.US, "可用 0–%.2f GiB · Swap 0–%d MiB · 近 %d 分钟", availAx / 1048576f, Math.round(dmaAx / 1024f), winMinutes);
+            trendScaleText = String.format(Locale.US, "可用 0–%.2f GiB，Swap 0–%d MiB，近 %d 分钟", availAx / 1048576f, Math.round(dmaAx / 1024f), winMinutes);
         } else {
             legendAvail = String.format(Locale.US, "可用内存 %.2f GiB", avail / 1048576f);
             legendDma = String.format(Locale.US, "Swap %d MiB", Math.round(dma / 1024f));
-            trendScaleText = String.format(Locale.US, "刻度 可用 0–%.1fG · Swap 0–%dM", availAx / 1048576f, Math.round(dmaAx / 1024f));
+            trendScaleText = String.format(Locale.US, "刻度 可用 0–%.1fG，Swap 0–%dM", availAx / 1048576f, Math.round(dmaAx / 1024f));
         }
         availAxis = availAx;
         dmaAxis = dmaAx;
-        scaleShortText = String.format(Locale.US, "近 %d 分钟 · 可用 0–%.2fG / Swap 0–%dM",
+        scaleShortText = String.format(Locale.US, "近 %d 分钟，可用 0–%.2fG / Swap 0–%dM",
                 winMinutes, availAx / 1048576f, Math.round(dmaAx / 1024f));
 
         String mediaTag = (st.num("scrcpy_est", 0L) > 0L) ? "投屏活跃保护中" : (st.num("playing", 0L) == 1L ? "媒体播放中" : "当前空闲未播放");
-        trendMeta = "前台 " + GuardState.shortApp(st.get("top_app", "unknown")) + "  ·  " + mediaTag;
+        trendMeta = "前台 " + GuardState.shortApp(st.get("top_app", "unknown")) + "，" + mediaTag;
         lastActionLine = "最近  " + GuardState.actionLabel(st.get("last_action", "boot")) + "：" + GuardState.resultLabel(st.get("last_result", "monitoring"));
 
         long memth = st.num("memth", 716800L) / 1024L;
@@ -178,24 +178,23 @@ final class ScreenModel {
         diagVal[2] = "可用 < " + emergth + " MiB";
         diagVal[3] = String.format(Locale.US, "%.2f%%", st.num("guard_cpu_x100", 0L) / 100.0);
         diagBig[0] = memth + " MiB";
-        diagSub[0] = shzOn ? "可用低于此线 · 两轮自动清" : "可用低于此线 · 两轮提醒";
+        diagSub[0] = shzOn ? "可用低于此线，两轮自动清" : "可用低于此线，两轮提醒";
         diagBig[1] = (swapth == 0 ? "已关闭" : swapth + "%");
-        diagSub[1] = (swTotKb > 0 ? "可用偏低联动 · 门限 " : "无 ZRAM · 自动忽略") + (swTotKb > 0 ? minGain + "M" : "");
+        diagSub[1] = (swTotKb > 0 ? "可用偏低联动，门限 " : "无 ZRAM，自动忽略") + (swTotKb > 0 ? minGain + "M" : "");
         diagBig[2] = emergth + " MiB";
-        diagSub[2] = "可用告急 · 免两轮确认";
+        diagSub[2] = "可用告急，免两轮确认";
         diagBig[3] = String.format(Locale.US, "%.2f%%", st.num("guard_cpu_x100", 0L) / 100.0);
-        diagSub[3] = "采集开销 · 冷却 " + st.num("cooldown", 180L) + "s";
+        diagSub[3] = "采集开销，冷却 " + st.num("cooldown", 180L) + "s";
 
-        detailLineLeft = shzOn ? "Shizuku 真实清理已启用 · 白名单/媒体会话/前台永保" : "未启用 Shizuku · 体检定位 + 直达系统强停";
-        detailLineRight = "冷却 " + st.num("cooldown", 180L) + "s · 门限 " + minGain + " MiB";
+        detailLineLeft = shzOn ? "Shizuku 真实清理已启用，白名单与媒体会话永保" : "未启用 Shizuku，体检定位与系统强停";
+        detailLineRight = "冷却 " + st.num("cooldown", 180L) + "s，门限 " + minGain + " MiB";
 
         // 精简 6 项 Dock（连接音箱/回连开关保留在设置中心「蓝牙音箱」分类，业务能力不变）
-        btnLabel[0] = "内存体检";
-        btnLabel[1] = "立即刷新";
-        btnLabel[2] = shzOn ? (paused ? "恢复自动清" : "暂停自动清") : (paused ? "恢复提醒" : "暂停提醒");
-        btnLabel[3] = shzOn ? "立即清后台" : "去清后台";
-        btnLabel[4] = "设置中心";
-        btnLabel[5] = "外观切换";
+        btnLabel[0] = shzOn ? "立即清理" : "去清后台";
+        btnLabel[1] = shzOn ? (paused ? "恢复守护" : "暂停守护") : (paused ? "恢复提醒" : "暂停提醒");
+        btnLabel[2] = "诊断中心";
+        btnLabel[3] = "设置中心";
+        btnLabel[4] = "外观壁纸";
 
         cpuC10 = st.num("cpu_c10", 0L);
         gpuC10 = st.num("gpu_c10", 0L);
@@ -230,17 +229,17 @@ final class ScreenModel {
             statusText = "数据刷新中"; statusRight = "…"; statusOk = false;
         } else if (st.num("mem_pressure", 0L) == 1L) {
             if (shzOn) {
-                statusText = avail < st.num("memth", 460800L) ? "内存承压 · 自动守护中" : ("Swap " + swapPct + "% · 自动守护中");
+                statusText = avail < st.num("memth", 460800L) ? "内存承压，自动守护中" : ("Swap " + swapPct + "%，自动守护中");
                 statusRight = "Shizuku";
             } else if (st.num("perm_dump", 0L) != 1L) {
-                statusText = "内存承压 · 点立即清理"; statusRight = "只读提醒";
+                statusText = "内存承压，点立即清理"; statusRight = "只读提醒";
             } else {
-                statusText = avail < st.num("memth", 460800L) ? "内存承压 · 建议清后台" : ("Swap " + swapPct + "% · 建议清后台");
+                statusText = avail < st.num("memth", 460800L) ? "内存承压，建议清后台" : ("Swap " + swapPct + "%，建议清后台");
                 statusRight = "承压";
             }
             statusOk = false;
         } else if (!shzOn && st.num("perm_dump", 0L) != 1L) {
-            statusText = "基础监测中 · 只读"; statusRight = "免 Root"; statusOk = true;
+            statusText = "基础监测中，只读"; statusRight = "免 Root"; statusOk = true;
         } else {
             statusText = "流畅守护中"; statusRight = shzOn ? "Shizuku" : "实时"; statusOk = true;
         }
@@ -267,7 +266,7 @@ final class ScreenModel {
                 }
                 case C_CPU_LOAD:
                     cards[i] = new CardData("CPU 利用率", String.valueOf(cpuPct), "%", st.num("cpu_cores", 4L) + " 核",
-                            "CPU " + fmtC(cpuC10Final) + "°C · Swap " + subSwPct + "%", cpuR, 0, Icons.SPEED);
+                            "CPU " + fmtC(cpuC10Final) + "°C，Swap " + subSwPct + "%", cpuR, 0, Icons.SPEED);
                     break;
                 case C_GPU_LOAD:
                     cards[i] = new CardData("后台占存", String.valueOf(cleanMbFinal), "MiB", cleanPkgsFinal + " 个非保护包",
@@ -304,7 +303,7 @@ final class ScreenModel {
                 return new CardData("GPU 温度", fmtC(gpuC10), "°C", stLabel, "HAL 实时传感器温度", Colors.clamp01(gpuC10 / 850f), bk, Icons.CHIP);
             }
             case C_CPU_LOAD:
-                return new CardData("CPU 利用率", String.valueOf(cpuPct), "%", coreCountText, "CPU " + fmtC(cpuC10) + "°C · Swap " + dmaCountText, cpuPct / 100f, 0, Icons.SPEED);
+                return new CardData("CPU 利用率", String.valueOf(cpuPct), "%", coreCountText, "CPU " + fmtC(cpuC10) + "°C，Swap " + dmaCountText, cpuPct / 100f, 0, Icons.SPEED);
             case C_GPU_LOAD:
                 return new CardData("后台占存", String.valueOf(stackVals[1]), "MiB", stackVals[1] + " MiB", "非白名单缓存 PSS 合计", Colors.clamp01(stackVals[1] / 512f), 1, Icons.SHIELD);
             case C_AERIAL:

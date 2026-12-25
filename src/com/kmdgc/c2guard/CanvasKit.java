@@ -187,7 +187,7 @@ final class CanvasKit {
         float gap = Math.max(6f, ns * 0.16f);
         float vw = measureNum(val, ns, 4);
         float uw = measure(unit, unitSize, 0);
-        while (ns > 20f && x + vw + gap + uw > maxRight) {
+        while (ns > 28f && x + vw + gap + uw > maxRight) {
             ns -= 2f;
             gap = Math.max(6f, ns * 0.16f);
             vw = measureNum(val, ns, 4);

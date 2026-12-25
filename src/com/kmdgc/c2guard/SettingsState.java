@@ -174,7 +174,7 @@ final class SettingsState {
         if (wlDirty && !wlSyncing && !wlRetryNeeded && nowMs - wlLastToggleAt > 600L) flushWhitelist(h);
         if (awaitingReport && nowMs - reportRequestedAt > 30000L) {
             awaitingReport = false;
-            h.snack("报告生成超时 · 返回后重进即可刷新");
+            h.snack("报告生成超时，返回后重进即可刷新");
         }
         if (page == PAGE_REPORT && !awaitingReport && nowMs - reportRequestedAt > 15000L) {
             awaitingReport = true; reportRequestedAt = nowMs;
@@ -193,14 +193,14 @@ final class SettingsState {
         if (page == PAGE_SETTINGS && setZone == 1) {
             if (itemScrollAnim < 0f || animKey != lastAnimKey || instant) itemScrollAnim = itemScroll;
             else {
-                itemScrollAnim = approachPx(itemScrollAnim, itemScroll, 20f * sm, dt, 0.002f);
+                itemScrollAnim = approachPx(itemScrollAnim, itemScroll, UiTokens.RATE_OVERLAY * sm, dt, 0.002f);
                 if (Math.abs(itemScrollAnim - itemScroll) > 0.002f) active = true;
             }
             float targetI = layoutGroupTop + (itemIdx - itemScrollAnim) * layoutStep + layoutRowH * 0.5f;
             if (itemSelY < 0f || instant || (lastAnimKey / 1000) != page || (lastAnimKey % 100) != setZone || (lastAnimKey % 1000) / 100 != setCat) {
                 itemSelY = targetI;
             } else {
-                itemSelY = approachPx(itemSelY, targetI, 20f * sm, dt);
+                itemSelY = approachPx(itemSelY, targetI, UiTokens.RATE_OVERLAY * sm, dt);
             }
             if (Math.abs(itemSelY - targetI) > 0.3f) active = true;
 
@@ -210,7 +210,7 @@ final class SettingsState {
                 float target = valInt(items[i], h.state(), h.prefs()) == 1 ? 1f : 0f;
                 if (!toggleInit || instant) toggleAnims[i] = target;
                 else {
-                    toggleAnims[i] = approachPx(toggleAnims[i], target, instant ? 1000f : (20f * sm), dt, 0.004f);
+                    toggleAnims[i] = approachPx(toggleAnims[i], target, instant ? 1000f : (UiTokens.RATE_OVERLAY * sm), dt, 0.004f);
                     if (Math.abs(toggleAnims[i] - target) > 0.004f) active = true;
                 }
             }
@@ -270,20 +270,20 @@ final class SettingsState {
             if (groupOrZoneChanged || wpRowOffset < 0f || instant) {
                 wpRowOffset = fr;
             } else {
-                wpRowOffset = approachPx(wpRowOffset, fr, 20f * sm, dt);
+                wpRowOffset = approachPx(wpRowOffset, fr, UiTokens.RATE_OVERLAY * sm, dt);
                 if (Math.abs(wpRowOffset - fr) > 0.002f) active = true;
             }
             float targetFy = 132f + (wpIdx / 3 - wpRowOffset) * 238f + 90f;
             if (groupOrZoneChanged || instant || wpFocusCx < 0f) {
                 wpFocusCx = tx; wpFocusCy = targetFy;
             } else {
-                wpFocusCx = approachPx(wpFocusCx, tx, 20f * sm, dt);
-                wpFocusCy = approachPx(wpFocusCy, targetFy, 20f * sm, dt);
+                wpFocusCx = approachPx(wpFocusCx, tx, UiTokens.RATE_OVERLAY * sm, dt);
+                wpFocusCy = approachPx(wpFocusCy, targetFy, UiTokens.RATE_OVERLAY * sm, dt);
                 if (Math.abs(wpFocusCx - tx) > 0.3f || Math.abs(wpFocusCy - targetFy) > 0.3f) active = true;
             }
             float ttab = wpTabLeft(wpGroup);
             if (wpTabX < 0f || instant) wpTabX = ttab;
-            else wpTabX = approachPx(wpTabX, ttab, 20f * sm, dt);
+            else wpTabX = approachPx(wpTabX, ttab, UiTokens.RATE_OVERLAY * sm, dt);
             if (Math.abs(wpTabX - ttab) > 0.3f) active = true;
             lastWpGroup = wpGroup; lastWpZone = wpZone;
         } else { wpTabX = -1f; wpRowOffset = -1f; wpFocusCx = -1f; lastWpGroup = -1; }
@@ -292,13 +292,13 @@ final class SettingsState {
         if (page == PAGE_CARDS) {
             float tx = cardEditorLeft(cardSlot) + CARD_ED_W * 0.5f;
             if (cardFocusX < 0f || instant) cardFocusX = tx;
-            else cardFocusX = approachPx(cardFocusX, tx, 20f * sm, dt);
+            else cardFocusX = approachPx(cardFocusX, tx, UiTokens.RATE_OVERLAY * sm, dt);
             if (Math.abs(cardFocusX - tx) > 0.3f) active = true;
         } else cardFocusX = -1f;
 
         if (page == PAGE_UPLOAD) {
             if (upBtnAnim < 0f || instant) upBtnAnim = upBtn;
-            else upBtnAnim = approachPx(upBtnAnim, upBtn, 20f * sm, dt);
+            else upBtnAnim = approachPx(upBtnAnim, upBtn, UiTokens.RATE_OVERLAY * sm, dt);
             if (Math.abs(upBtnAnim - upBtn) > 0.002f) active = true;
         } else upBtnAnim = -1f;
 
@@ -385,7 +385,7 @@ final class SettingsState {
             page = PAGE_REPORT;
             h.clickSound();
         } else {
-            h.snack("诊断报告已生成 · 在「安全与诊断 → 生成并查看运行报告」按 OK 查看");
+            h.snack("诊断报告已生成，在安全与诊断页查看运行报告");
         }
         h.changedLocal();
     }
@@ -405,7 +405,7 @@ final class SettingsState {
             } else {
                 wlLastError = GuardState.cfgErrorLabel(msg);
                 wlRetryNeeded = true; wlDirty = true;
-                h.snack("名单保存失败 · " + wlLastError);
+                h.snack("名单保存失败，" + wlLastError);
             }
             h.changedLocal();
             return;
@@ -429,7 +429,7 @@ final class SettingsState {
         // List toggle or superseded/cancelled editor request
         if (!ok) {
             pendingVals.remove(key); pendingExp.remove(key);
-            h.snack("未保存 · " + GuardState.cfgErrorLabel(msg));
+            h.snack("未保存，" + GuardState.cfgErrorLabel(msg));
         }
         h.changedLocal();
     }

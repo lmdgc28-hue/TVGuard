@@ -130,7 +130,6 @@ final class Params {
                     new String[]{"跟随当前性能模式自动匹配面板帧率",
                             "限制动画帧率以降低 GPU 占用",
                             "优先保证遥控器操作时的跟手流畅度"}),
-            info("info_anim_note", "动画速度与流畅度档位", "慢/中/快 与 基础/适中/完整 在「外观主题」分类中", "第 5 类")
         },
         {
             dbool("BT_AUTO", "bt_auto", "播放时自动回连音箱", "检测到正在播放且所选音箱未连接时自动连接（默认关）",
@@ -142,15 +141,11 @@ final class Params {
             num("BT_MAX_FAIL", "bt_max_fail", "最大连续尝试次数", "同一轮断连周期内最多尝试几次",
                     "达到次数后暂停自动尝试，直到音箱恢复连接后自动重置计数。\n避免对不在家的音箱无限重试。", "次",
                     3, 1, 10, 1, 2, 1),
-            num("BT_POLL_SEC", "bt_poll_sec", "断连检测间隔", "自动回连策略的参考间隔参数",
-                    "本机已通过系统 A2DP 代理实时获取连接状态，此参数保留用于兼容设置习惯。", "秒",
-                    15, 5, 30, 5, 5, 1),
-            act("bt_connect", "立即连接音箱", "手动连接所选蓝牙音箱（未配对会提示）"),
-            act("refresh", "立即刷新状态", "立即重新采集一次全部实时指标与进程占用")
+            act("bt_connect", "立即连接音箱", "手动连接所选蓝牙音箱（未配对会提示）")
         },
         {
             choice("theme_style", null, "主题风格", "iOS 风格扁平 或 iOS 风格液态玻璃",
-                    "两种风格都支持浅色 / 深色 / 自动模式。\n主界面第 8 个按钮「外观切换」可随时快捷更换。",
+                    "两种风格都支持浅色 / 深色 / 自动模式。\n主页 Dock「外观壁纸」可随时快捷更换。",
                     true, new String[]{"ios18", "ios27"},
                     new String[]{"iOS 18 扁平", "iOS 27 玻璃"},
                     new String[]{"iOS 18 扁平：纯平分组底色、纯色卡片、发丝细边",
@@ -169,16 +164,11 @@ final class Params {
             act("glass_wallpaper", "壁纸中心", "苹果官方原生壁纸、经典柔光与自定义壁纸"),
             act("custom_cards", "自定义主页卡片", "更换主页 4 张指标卡（后台占存、交换占用、CPU/GPU 温度等）"),
             act("upload_wallpaper", "局域网扫码传壁纸", "手机扫码直连电视上传照片做壁纸，无需电脑"),
-            choice("anim_speed", null, "动画速度（三档）", "过渡动画花多少时间：慢 / 中 / 快",
-                    "只控制动画快慢节奏（时长）。",
-                    true, new String[]{"slow", "medium", "fast"},
-                    new String[]{"慢", "中", "快"},
-                    new String[]{"慢：过渡柔和舒缓", "中：标准自然过渡（推荐）", "快：干脆利落"}),
-            choice("anim_level", null, "动画流畅度档位（三档）", "动画内容多少与停帧省电程度",
-                    "基础最省电；适中保留平滑过渡；完整开启全部氛围动效。",
+            choice("anim_level", null, "动效模式", "过渡动画与省电策略档位",
+                    "精简模式瞬时完成过渡，最省电；标准模式保留平滑过渡，静止即停帧；完整模式保留全部平滑过渡。",
                     true, new String[]{"basic", "standard", "full"},
-                    new String[]{"基础", "适中", "完整"},
-                    new String[]{"基础：过渡瞬时完成，最省电", "适中：保留平滑过渡，静止即停帧", "完整：全部过渡与氛围动画"}),
+                    new String[]{"精简", "标准", "完整"},
+                    new String[]{"精简：过渡瞬时完成，最省电", "标准：平滑过渡，静止即停帧", "完整：保留全部平滑过渡"}),
             choice("trend_window", null, "趋势图时间窗口", "按真实时间跨度展示最近多少分钟",
                     "趋势图按样本时间戳严格过滤最近 N 分钟，蓝线为可用内存、青线为交换占用。",
                     true, new String[]{"20", "40", "80"},
@@ -188,35 +178,17 @@ final class Params {
                     "开启后遥控器操作有清脆提示音；关闭则完全静音。", true)
         },
         {
-            // 三级功能细化为「安全与诊断」下的多个二级入口（每个入口直接打开一个聚焦的三级页面）
-            act("diag_overview", "", ""),
-            act("diag_quick", "", ""),
-            act("diag_paths", "", ""),
-            act("diag_debloat", "", ""),
-            act("diag_profile", "", ""),
-            act("diag_health", "", ""),
-            act("diag_crashes", "", ""),
-            act("diag_usage", "", ""),
+            act("diag_overview", "安全诊断面板", "体检、分级清理、能力状态与诊断导出"),
             act("emergency_recovery", "紧急恢复（只读+快照恢复）", "立即停止自动清理、进入只读并恢复最近可恢复快照，需二次确认"),
             act("exit_read_only", "退出只读并恢复监控", "手动确认退出只读模式；自动清理总开关保持关闭由你决定"),
             info("info_core_protect", "内置核心保护名单", "自身、Shizuku、系统核心、当前前台与当前屏保永不清理", "始终保护"),
             act("whitelist", "自定义保护名单", "勾选永不参与清理与大户定位的应用（默认含 Aerial、AirPlay 等）"),
             act("report", "生成并查看运行报告", "包含硬件分档、权限自检、实时指标、内存排行与引擎日志"),
-            info("info_perm", "详细统计权限状态", "未授权时可不授（只读基础监测），或授权 Shizuku / pm grant", "已授权"),
-            act("reload", "重读本地参数", "从本地持久化存储重新加载全部配置参数"),
+            info("info_perm", "权限状态", "未授权时使用只读基础监测，或授权 Shizuku", "已授权"),
             act("restart_guard", "重载后台巡检服务", "重置并重启应用内轻量巡检循环，不重启电视")
         }
         };
-        // Replace placeholder safety entry with full FeatureFlag catalog (all switches searchable and reversible).
-        java.util.List<Spec> safety = new java.util.ArrayList<>();
-        for (Spec s : raw[5]) safety.add(s);
-        for (FeatureFlags.Flag f : FeatureFlags.ALL) {
-            if (FeatureFlags.HUD.equals(f.key)) continue; // 顶部 HUD 浮层已移除，不再作为设置项暴露
-            safety.add(abool(f.key, f.zh, f.descZh, f.descZh + "（" + f.descEn + "）", f.def));
-        }
-        Spec[] merged = new Spec[safety.size()];
-        for (int i = 0; i < safety.size(); i++) merged[i] = safety.get(i);
-        raw[5] = merged;
+        // 高级 FeatureFlag 开关统一由诊断面板内的分组开关页管理，设置列表不再平铺重复 16 项
         return raw;
     }
 
@@ -226,7 +198,7 @@ final class Params {
             if ("diagnostics".equals(key)) {
                 category[i] = act("diagnostics", context.getString(R.string.diag_title), context.getString(R.string.diag_subtitle));
             } else if ("diag_overview".equals(key)) {
-                category[i] = act(key, context.getString(R.string.diag_l2_overview_title), context.getString(R.string.diag_l2_overview_sub));
+                category[i] = act(key, "安全诊断面板", context.getString(R.string.diag_l2_overview_sub));
             } else if ("diag_paths".equals(key)) {
                 category[i] = act(key, context.getString(R.string.diag_l2_paths_title), context.getString(R.string.diag_l2_paths_sub));
             } else if ("diag_quick".equals(key)) {
@@ -292,18 +264,18 @@ final class Params {
                 return p.choiceLabels[choiceIndex(p, sv)];
             case T_INFO:
                 if ("info_shizuku".equals(p.key)) {
-                    if (st.num("shz_granted", 0L) == 1L) return "已授权 · 真实清理可用";
-                    if (st.num("shz_binder", 0L) == 1L) return "未授权 · 点下方申请";
+                    if (st.num("shz_granted", 0L) == 1L) return "已授权，真实清理可用";
+                    if (st.num("shz_binder", 0L) == 1L) return "未授权，点下方申请";
                     return "未运行（需拉起）";
                 }
                 if ("info_zram_note".equals(p.key)) {
                     return st.num("swap_total_mb", 0L) > 0L ? st.num("zram_pct", 0) + "% 已用" : "未启用 ZRAM";
                 }
                 if ("info_hw_detect".equals(p.key)) {
-                    return tierLabel(st.num("auto_hw_tier", 1L)) + " · " + st.get("soc_name", "SoC");
+                    return tierLabel(st.num("auto_hw_tier", 1L)) + "，" + st.get("soc_name", "SoC");
                 }
                 if ("info_tier_detail".equals(p.key)) {
-                    return "阈值 " + (st.num("memth", 460800L) / 1024L) + "M · 批 " + st.num("tier_batch", 20L) + " 个";
+                    return "阈值 " + (st.num("memth", 460800L) / 1024L) +"M，批 " + st.num("tier_batch", 20L) + " 个";
                 }
                 if ("info_perm".equals(p.key)) {
                     if (st.num("shz_granted", 0L) == 1L) return "Shizuku 已接管";

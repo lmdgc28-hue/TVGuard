@@ -98,7 +98,7 @@ final class OverlayScaffold {
 
         card = new FrameLayout(activity);
         card.setBackground(cardBg);
-        card.setElevation(DesignTokens.dp(activity, 18));
+        card.setElevation(0f); // 半透明玻璃容器不用系统黑色阴影光晕，避免边缘灰框
         card.setPivotX(cardW / 2f);
         card.setPivotY(cardH / 2f);
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(cardW, cardH, Gravity.CENTER);

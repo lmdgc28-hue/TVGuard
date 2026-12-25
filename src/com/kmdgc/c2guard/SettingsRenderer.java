@@ -42,7 +42,7 @@ final class SettingsRenderer {
             if (pal.glass) pal.drawWallpaperVeil(c, 0f, 0f, pal.light ? 0x38FFFFFF : 0x52000000);
             else c.drawColor(pal.groupBg);
         } else if (pal.glass) {
-            pal.drawBackground(c, bgDriftX, bgDriftY);
+            pal.drawBackground(c, 0f, 0f);
         } else {
             c.drawColor(pal.groupBg);
         }
@@ -64,7 +64,7 @@ final class SettingsRenderer {
 
     // ---------- Shared chrome ----------
 
-    private float groupRadius(Palette pal) { return pal.glass ? 32f : 15f; }
+    private float groupRadius(Palette pal) { return pal.glass ? UiTokens.R_LG : 15f; }
 
     private void drawGroupCard(CanvasKit k, Canvas c, Palette pal, float l, float t, float r, float b) {
         drawGroupCard(k, c, pal, l, t, r, b, groupRadius(pal));
@@ -94,19 +94,20 @@ final class SettingsRenderer {
     private android.graphics.LinearGradient selGradShader = null;
 
     /** 中性磨砂透镜选中胶囊：细炭/白外框 + 半透明渐变，无蓝色框。画在分割线之上、文字之下。 */
+    /** 与主页一致的选择焦点：半透明磨砂高亮胶囊 + 统一 focusRing（不再画孤立蓝框）。 */
     private void drawSelPill(CanvasKit k, Canvas c, Palette pal, float cy, float rowH, float inset) {
-        float l = CL + inset, r = CR - inset, rad = pal.glass ? (rowH / 2f - 6f) : 12f;
-        float t = cy - rowH / 2f + 5f, b = cy + rowH / 2f - 5f;
-        int fill = pal.glass ? (pal.light ? Colors.withAlpha(pal.accent, 30) : Colors.withAlpha(pal.accent, 56)) : pal.accentSoft;
+        float l = CL + inset, r = CR - inset, rad = pal.glass ? UiTokens.R_MD : 10f;
+        float t = cy - rowH / 2f + 6f, b = cy + rowH / 2f - 6f;
+        int fill = pal.glass ? (pal.light ? 0xB8FFFFFF : 0x2EFFFFFF) : pal.accentSoft;
         k.round(c, l, t, r, b, rad, fill);
-        k.strokeRound(c, l, t, r, b, rad, pal.accent, 2.2f);
+        k.focusRing(c, l, t, r, b, rad, 1f);
     }
 
     private void drawBackChrome(CanvasKit k, Canvas c, Palette pal, String breadcrumb, String positionText) {
         if (pal.glass) {
             k.backCircle(c, CL + 28f, 46f, 29f, false);
             if (breadcrumb != null && breadcrumb.length() > 0) {
-                k.txt(c, breadcrumb, CL + 68f, 53f, 18f, pal.label, 2);
+                k.txt(c, breadcrumb, CL + 68f, 53f, UiTokens.FS_TITLE, pal.label, 2);
             }
         } else {
             k.p.setShader(null); k.p.setStyle(Paint.Style.STROKE);
@@ -118,38 +119,38 @@ final class SettingsRenderer {
             k.txt(c, breadcrumb != null && breadcrumb.length() > 0 ? breadcrumb : "返回", 74f, 51f, 16f, pal.accent, 1);
         }
         if (positionText != null && positionText.length() > 0) {
-            k.txtBoxR(c, positionText, CR - (pal.glass ? 4f : 0f), 50f, 300f, 12.5f, pal.glass ? pal.label2 : pal.label3, pal.glass ? 1 : 0);
+            k.txtBoxR(c, positionText, CR - (pal.glass ? 4f : 0f), 50f, 300f, UiTokens.FS_CAPTION, pal.label2, 0);
         }
     }
 
     private void drawBottomBar(CanvasKit k, Canvas c, Palette pal, String leftHint, String rightLabel, boolean onWallpaper) {
         if (pal.glass || onWallpaper) {
-            k.card(c, CL, 650f, CR, 698f, 24f);
+            k.card(c, CL, 650f, CR, 698f, UiTokens.R_LG);
         }
-        int hintCol = (pal.glass || onWallpaper) ? pal.label : pal.valueLabel;
+        int hintCol = (pal.glass || onWallpaper) ? pal.label2 : pal.valueLabel;
         int rCol = (pal.glass || onWallpaper) ? pal.label : pal.valueLabel;
-        k.txtBoxL(c, leftHint, CL + 22f, 679f, CW - 390f, 13f, hintCol, pal.glass ? 1 : 0);
-        k.txtBoxR(c, rightLabel, CR - 22f, 679f, 350f, 13f, rCol, 1);
+        k.txtBoxL(c, leftHint, CL + 22f, 678f, CW - 390f, UiTokens.FS_CAPTION, hintCol, 0);
+        k.txtBoxR(c, rightLabel, CR - 22f, 678f, 350f, UiTokens.FS_CAPTION, rCol, 1);
     }
 
     private void drawHero(CanvasKit k, Canvas c, Palette pal, float top, float bottom, int iconColor, int glyph, String title, String desc) {
-        drawGroupCard(k, c, pal, CL, top, CR, bottom, pal.glass ? 30f : 15f);
-        float iconSz = 60f, ix = CL + 24f, icy = (top + bottom) * 0.5f;
+        drawGroupCard(k, c, pal, CL, top, CR, bottom, groupRadius(pal));
+        float iconSz = 56f, ix = CL + 24f, icy = (top + bottom) * 0.5f;
         Icons.iconSquare(k, c, ix + iconSz / 2f, icy, iconSz, iconColor, glyph, pal.glass);
 
-        float tx = ix + iconSz + 24f;
+        float tx = ix + iconSz + 22f;
         float maxTextW = CR - 40f - tx;
-        k.txtBoxL(c, title, tx, top + 44f, maxTextW, 26f, pal.label, 2);
-        String[] dl = k.wrapLines(desc, maxTextW, 14f, 0, 2);
-        float y1 = top + 78f;
+        k.txtBoxL(c, title, tx, top + 37f, maxTextW, UiTokens.FS_HEADLINE, pal.label, 2);
+        String[] dl = k.wrapLines(desc, maxTextW, UiTokens.FS_BODY, 0, 2);
+        float y1 = top + 67f;
         for (int i = 0; i < dl.length && i < 2; i++) {
-            k.txtBoxL(c, dl[i], tx, y1 + i * 22f, maxTextW, 14f, pal.glass ? valCol(pal) : pal.label2, pal.glass ? 1 : 0);
+            k.txtBoxL(c, dl[i], tx, y1 + i * 21f, maxTextW, UiTokens.FS_BODY, pal.label2, 0);
         }
     }
 
     private void drawIos18LargeTitle(CanvasKit k, Canvas c, Palette pal, String title, String subtitle) {
-        k.txtBoxL(c, title, CL, 102f, CW, 32f, pal.label, 2);
-        k.txtBoxL(c, subtitle, CL, 130f, CW, 13f, pal.label2, 0);
+        k.txtBoxL(c, title, CL, 100f, CW, UiTokens.FS_HEADLINE, pal.label, 2);
+        k.txtBoxL(c, subtitle, CL, 128f, CW, UiTokens.FS_BODY, pal.label2, 0);
     }
 
     // ---------- Icons & colors ----------
@@ -159,9 +160,9 @@ final class SettingsRenderer {
             case 0: return pal.accent;
             case 1: return pal.green;
             case 2: return pal.orange;
-            case 3: return pal.accent;
-            case 4: return 0xFF8E8E93;
-            default: return pal.accent;
+            case 3: return pal.teal;
+            case 4: return pal.purple;
+            default: return pal.indigo;
         }
     }
 
@@ -173,6 +174,12 @@ final class SettingsRenderer {
         if (key.contains("EMERG")) return pal.orange;
         if (key.equals("whitelist") || key.equals("info_core_protect") || key.equals("AUTO_CACHE_CLEAN")) return pal.green;
         if (key.equals("PERF_MODE") || key.equals("anim_speed") || key.equals("anim_level")) return pal.orange;
+        if (key.equals("MEM_TH") || key.equals("info_safe_guard")) return pal.accent;
+        if (key.equals("EMERG_TH")) return pal.red;
+        if (key.equals("SWAP_TH")) return pal.teal;
+        if (key.equals("MIN_GAIN_MB")) return pal.green;
+        if (key.equals("INTERVAL") || key.equals("COOLDOWN")) return pal.orange;
+        if (key.equals("settings_search")) return pal.indigo;
         if (key.startsWith("diag_quick") || key.equals("diag_health")) return pal.green;
         if (key.startsWith("diag_debloat") || key.startsWith("diag_crashes")) return pal.orange;
         if (key.startsWith("diag_")) return pal.accent;
@@ -206,6 +213,11 @@ final class SettingsRenderer {
             case "refresh": return Icons.REFRESH;
             case "restart_guard": return Icons.PAUSE;
             case "frame_pref": return Icons.SLIDERS;
+            case "MEM_TH": return Icons.SHIELD;
+            case "EMERG_TH": return Icons.BOLT;
+            case "SWAP_TH": return Icons.CHIP;
+            case "MIN_GAIN_MB": return Icons.CLEAN;
+            case "settings_search": return Icons.EYE;
             case "diag_overview": return Icons.GAUGE;
             case "diag_paths": return Icons.SHIELD;
             case "diag_quick": return Icons.CLEAN;
@@ -223,14 +235,13 @@ final class SettingsRenderer {
     // ---------- Level 1 & Level 2 ----------
 
     private void drawRoot(CanvasKit k, Canvas c, SettingsState s, GuardState st, AppSettings prefs, Palette pal) {
-        drawBackChrome(k, c, pal, pal.glass ? null : "返回", pal.glass ? "6 大分类" : "第 1 级 · 共 6 类");
+        drawBackChrome(k, c, pal, pal.glass ? null : "返回", pal.glass ? "6 大分类" : "第 1 级，共 6 类");
         int n = Params.CAT_NAMES.length;
         if (pal.glass) {
-            drawHero(k, c, pal, 88f, 184f, pal.accent, Icons.GEAR, "设置", Params.CAT_DESC[s.setCat]);
-            float groupTop = 198f, cardH = 62f, step = cardH;
+            drawHero(k, c, pal, 88f, 186f, pal.accent, Icons.GEAR, "设置", "选择下方分类进入参数设置，修改后自动保存生效");
+            float groupTop = 202f, cardH = 62f, step = cardH;
             s.layoutGroupTop = groupTop; s.layoutRowH = cardH; s.layoutStep = step;
-            // One grouped glass container (native iOS Settings inset-grouped list) instead of 6 stacked glass boxes
-            drawGroupCard(k, c, pal, CL, groupTop, CR, groupTop + n * cardH, 28f);
+            drawGroupCard(k, c, pal, CL, groupTop, CR, groupTop + n * cardH, UiTokens.R_LG);
             float pillCy = (s.catSelY > 0f) ? s.catSelY : (groupTop + s.setCat * step + cardH / 2f);
             drawSelPill(k, c, pal, pillCy, cardH, 10f);
             int cs = c.save();
@@ -241,34 +252,34 @@ final class SettingsRenderer {
                 float iconSz = 36f, iconLeft = CL + 20f;
                 Icons.iconSquare(k, c, iconLeft + iconSz / 2f, cy, iconSz, catColor(pal, i), Params.CAT_GLYPH[i], true);
                 float textLeft = CL + 70f;
-                k.txtBoxL(c, Params.CAT_NAMES[i], textLeft, cy + 6.5f, 560f, 18.5f, pal.label, 1);
-                k.txtBoxR(c, Params.ITEMS[i].length + " 项", CR - 58f, cy + 6.5f, 180f, 15.5f, valCol(pal), 1);
+                k.txtBoxL(c, Params.CAT_NAMES[i], textLeft, cy + 6f, 560f, UiTokens.FS_TITLE, pal.label, 1);
+                k.txtBoxR(c, Params.ITEMS[i].length + " 项", CR - 58f, cy + 5f, 180f, UiTokens.FS_BODY, valCol(pal), 0);
                 k.chevronR(c, CR - 32f, cy, pal.chevron);
             }
             c.restoreToCount(cs);
-            drawBottomBar(k, c, pal, "上下键 选择分类   OK 键 进入分类   返回键 回主界面", UiConfig.VERSION_TEXT + " · iOS 27 液态玻璃", false);
+            k.txtBoxL(c, Params.CAT_DESC[s.setCat], CL + 4f, groupTop + n * cardH + 30f, CW - 8f, UiTokens.FS_CAPTION, pal.label2, 0);
+            drawBottomBar(k, c, pal, "上下键 选择分类   OK 键 进入分类   返回键 回主界面", "iOS 27 玻璃", false);
         } else {
-            drawIos18LargeTitle(k, c, pal, "设置", "TV 流畅守护 · 参数中心（参数保存后立即生效）");
+            drawIos18LargeTitle(k, c, pal, "设置", "TV 流畅守护参数中心，保存后立即生效");
             float groupTop = 158f, rowH = 64f;
             s.layoutGroupTop = groupTop; s.layoutRowH = rowH; s.layoutStep = rowH;
             drawGroupCard(k, c, pal, CL, groupTop, CR, groupTop + n * rowH);
             for (int i = 0; i < n - 1; i++) drawSeparator(k, c, pal, CL + 75f, groupTop + (i + 1) * rowH);
             float pillCy = (s.catSelY > 0f) ? s.catSelY : (groupTop + s.setCat * rowH + rowH / 2f);
-            k.round(c, CL + 8f, pillCy - rowH / 2f + 5f, CR - 8f, pillCy + rowH / 2f - 5f, 9f, focusFill(pal));
-            k.strokeRound(c, CL + 8f, pillCy - rowH / 2f + 5f, CR - 8f, pillCy + rowH / 2f - 5f, 9f, pal.focusRing, 1.8f);
+            drawSelPill(k, c, pal, pillCy, rowH, 8f);
             for (int i = 0; i < n; i++) {
                 float y = groupTop + i * rowH, cy = y + rowH / 2f;
                 boolean focus = i == s.setCat;
                 float iconSz = 34f, iconLeft = CL + 22f;
                 Icons.iconSquare(k, c, iconLeft + iconSz / 2f, cy, iconSz, catColor(pal, i), Params.CAT_GLYPH[i], false);
                 float textLeft = CL + 75f;
-                k.txtBoxL(c, Params.CAT_NAMES[i], textLeft, cy + 7.5f, 560f, 18.5f, pal.label, 1);
+                k.txtBoxL(c, Params.CAT_NAMES[i], textLeft, cy + 6f, 560f, UiTokens.FS_TITLE, pal.label, 1);
                 k.txtBoxR(c, Params.ITEMS[i].length + " 项", CR - 58f, cy + 6.5f, 180f, 16f, pal.valueLabel, 0);
                 k.chevronR(c, CR - 32f, cy, pal.chevron);
             }
             float footY18 = groupTop + n * rowH;
             k.txtBoxL(c, Params.CAT_DESC[s.setCat], CL + 22f, footY18 + 30f, CW - 44f, 13f, pal.label2, 0);
-            drawBottomBar(k, c, pal, "上下键 选择分类   OK 键 进入分类   返回键 回主界面", UiConfig.VERSION_TEXT + " · iOS 18", false);
+            drawBottomBar(k, c, pal, "上下键 选择分类   OK 键 进入分类   返回键 回主界面", "iOS 18", false);
         }
     }
 
@@ -276,9 +287,9 @@ final class SettingsRenderer {
         drawBackChrome(k, c, pal, null, null);
         float groupTop;
         if (pal.glass) {
-            drawHero(k, c, pal, 92f, 192f, catColor(pal, s.setCat), Params.CAT_GLYPH[s.setCat],
+            drawHero(k, c, pal, 88f, 186f, catColor(pal, s.setCat), Params.CAT_GLYPH[s.setCat],
                     Params.CAT_NAMES[s.setCat], Params.CAT_DESC[s.setCat]);
-            groupTop = 210f;
+            groupTop = 204f;
         } else {
             drawIos18LargeTitle(k, c, pal, Params.CAT_NAMES[s.setCat], Params.CAT_DESC[s.setCat]);
             groupTop = 154f;
@@ -286,10 +297,10 @@ final class SettingsRenderer {
 
         Params.Spec[] items = s.curItems();
         int vis = SettingsState.VISIBLE_ITEMS;
-        float rowH = pal.glass ? 64f : 68f;
+        float rowH = pal.glass ? 62f : 68f;
         s.layoutGroupTop = groupTop; s.layoutRowH = rowH; s.layoutStep = rowH;
         float cardBottom = groupTop + vis * rowH;
-        drawGroupCard(k, c, pal, CL, groupTop, CR, cardBottom);
+        drawGroupCard(k, c, pal, CL, groupTop, CR, cardBottom, pal.glass ? UiTokens.R_LG : groupRadius(pal));
 
         float sa = s.itemScrollAnim >= 0f ? s.itemScrollAnim : s.itemScroll;
         int lo = Math.max(0, (int) Math.floor(sa) - 1), hi = Math.min(items.length - 1, (int) Math.ceil(sa) + vis);
@@ -322,7 +333,7 @@ final class SettingsRenderer {
             float titleMaxRight = isBool ? (CR - 98f) : (valRight - valMaxW);
             float titleMaxW = titleMaxRight - textLeft - 24f;
 
-            k.txtBoxL(c, p.title, textLeft, cy + 8.5f, titleMaxW, 20f, pal.label, 0);
+            k.txtBoxL(c, p.title, textLeft, cy + 6.5f, titleMaxW, UiTokens.FS_TITLE, pal.label, 0);
             if (isBool) {
                 int on = s.valInt(p, st, prefs);
                 float ta = (idx >= 0 && idx < s.toggleAnims.length) ? s.toggleAnims[idx] : (on == 1 ? 1f : 0f);
@@ -337,20 +348,19 @@ final class SettingsRenderer {
                         vcol = pal.label;
                     } else if (val.length() == 0) val = "";
                 }
-                k.txtBoxR(c, val, valRight, cy + 7f, valMaxW, "glass_wallpaper".equals(p.key) ? 15f : 18f, vcol, pal.glass ? 1 : 0);
+                k.txtBoxR(c, val, valRight, cy + 5f, valMaxW, UiTokens.FS_BODY, vcol, pal.glass ? 1 : 0);
                 if (p.type != Params.T_INFO) k.chevronR(c, CR - 32f, cy, pal.chevron);
             }
         }
         c.restoreToCount(cs);
 
-        // Footnote on its own calm surface card so text contrast never depends on wallpaper
-        float fTop = cardBottom + 10f, fBot = Math.min(634f, cardBottom + 62f);
-        k.round(c, CL, fTop, CR, fBot, pal.glass ? 18f : 12f, pal.glass ? (pal.light ? 0xE8FFFFFF : 0xF0242836) : pal.groupCard);
+        // Footnote：分组列表下方纯文本说明（不再额外套一层不透明白卡遮住玻璃底）
         if (s.itemIdx >= 0 && s.itemIdx < items.length) {
-            String[] fl = k.wrapLines(items[s.itemIdx].sub, CW - 44f, 13f, 0, 2);
-            float fy0 = fl.length > 1 ? (fTop + 23f) : ((fTop + fBot) * 0.5f + 4.5f);
+            String[] fl = k.wrapLines(items[s.itemIdx].sub, CW - 44f, UiTokens.FS_CAPTION, 0, 2);
+            float fTop = cardBottom + 12f;
+            float fy0 = fl.length > 1 ? (fTop + 18f) : (fTop + 26f);
             for (int i = 0; i < fl.length && i < 2; i++) {
-                k.txtBoxL(c, fl[i], CL + 22f, fy0 + i * 21f, CW - 44f, 13f, pal.label2, 1);
+                k.txtBoxL(c, fl[i], CL + 6f, fy0 + i * 22f, CW - 44f, UiTokens.FS_CAPTION, pal.label2, 0);
             }
         }
 
@@ -398,14 +408,14 @@ final class SettingsRenderer {
         float groupTop;
         int textPrimary = pal.label;
         if (pal.glass && !glassParam) {
-            drawHero(k, c, pal, 92f, 204f, pal.accent, paramGlyph(p, s.setCat), p.title, firstSentence(p.longDesc));
+            drawHero(k, c, pal, 92f, 204f, pal.accent, paramGlyph(p, s.setCat), p.title, p.sub);
             groupTop = 224f;
         } else if (pal.glass && glassParam) {
             drawGroupCard(k, c, pal, CL, 88f, CR, 204f, 30f);
-            k.txtBoxL(c, p.title, CL + 26f, 124f, CW - 52f, 25f, pal.label, 2);
-            String[] dl = k.wrapLines(firstSentence(p.longDesc), CW - 52f, 13.5f, 0, 1);
-            if (dl.length > 0) k.txtBoxL(c, dl[0], CL + 26f, 158f, CW - 52f, 13.5f, pal.label2, 0);
-            k.txtBoxL(c, "当前值 " + Params.displayValue(p, st, prefs) + "  ·  推荐 " + p.defInt + " " + p.unit, CL + 26f, 186f, CW - 52f, 12.5f, pal.label2, 0);
+            k.txtBoxL(c, p.title, CL + 26f, 124f, CW - 52f, UiTokens.FS_TITLE, pal.label, 2);
+            String[] dl = k.wrapLines(firstSentence(p.longDesc), CW - 52f, UiTokens.FS_BODY, 0, 1);
+            if (dl.length > 0) k.txtBoxL(c, dl[0], CL + 26f, 156f, CW - 52f, UiTokens.FS_BODY, pal.label2, 0);
+            k.txtBoxL(c, "当前值 " + Params.displayValue(p, st, prefs) + "，推荐 " + p.defInt + " " + p.unit, CL + 26f, 184f, CW - 52f, UiTokens.FS_CAPTION, pal.label2, 0);
             groupTop = 224f;
         } else {
             drawIos18LargeTitle(k, c, pal, p.title, firstSentence(p.longDesc));
@@ -417,14 +427,14 @@ final class SettingsRenderer {
 
         float animVal = s.editValAnim >= 0f ? s.editValAnim : s.editIntVal;
         float valBaseline = groupTop + 88f;
-        k.valueUnit(c, String.valueOf(s.editIntVal), p.unit, innerL, valBaseline, 56f, 22f, textPrimary, valCol(pal), innerL + 640f);
+        k.valueUnit(c, String.valueOf(s.editIntVal), p.unit, innerL, valBaseline, UiTokens.FS_METRIC_XL, UiTokens.FS_METRIC, textPrimary, valCol(pal), innerL + 640f);
 
         float infoR = innerR;
-        k.txtBoxR(c, "当前生效：" + Params.displayValue(p, st, prefs), infoR, groupTop + 56f, 360f, 13f, valCol(pal), 0);
+        k.txtBoxR(c, "当前生效：" + Params.displayValue(p, st, prefs), infoR, groupTop + 56f, 360f, UiTokens.FS_BODY, valCol(pal), 0);
         String recStr = "推荐值 " + p.defInt + " " + p.unit;
-        float rw = k.measure(recStr, 12.5f, 4) + 28f;
-        k.round(c, infoR - rw, groupTop + 68f, infoR, groupTop + 102f, 17f, pal.greenSoft);
-        k.txtBoxC(c, recStr, infoR - rw / 2f, groupTop + 90f, rw - 14f, 12.5f, pal.green, 4);
+        float rw = k.measure(recStr, UiTokens.FS_CAPTION, 1) + 28f;
+        k.round(c, infoR - rw, groupTop + 68f, infoR, groupTop + 102f, UiTokens.R_FULL, pal.greenSoft);
+        k.txtBoxC(c, recStr, infoR - rw / 2f, groupTop + 91f, rw - 14f, UiTokens.FS_CAPTION, pal.green, 1);
 
         float tl = innerL + 12f, tr = innerR - 12f, ty = groupTop + 148f;
         int trackBgCol = pal.glass ? (pal.light ? 0x38FFFFFF : 0x3AFFFFFF) : pal.trackOff;
@@ -435,7 +445,7 @@ final class SettingsRenderer {
 
         float recX = tl + (tr - tl) * Colors.clamp01((p.defInt - p.min) / (float) (p.max - p.min));
         k.line(c, recX, ty - 17f, recX, ty - 9f, pal.green, 2.5f);
-        k.txtBoxC(c, "推荐", recX, ty - 24f, 120f, 11.5f, pal.green, 4);
+        k.txtBoxC(c, "推荐", recX, ty - 24f, 120f, UiTokens.FS_CAPTION, pal.green, 1);
 
         k.circle(c, kx, ty + 2.5f, 18.5f, 0x26000000);
         k.circle(c, kx, ty + 1f, 18f, 0x16000000);
@@ -444,8 +454,8 @@ final class SettingsRenderer {
         if (pal.glass) k.circle(c, kx - 4f, ty - 5f, 5f, 0x99FFFFFF);
         k.ring(c, kx, ty, 17.5f, 1f, 0x14000000);
 
-        k.txtBoxL(c, "最小 " + p.min + (p.unit.length() > 0 ? " " + p.unit : ""), tl - 4f, ty + 32f, 260f, 12.5f, valCol(pal), 0);
-        k.txtBoxR(c, "最大 " + p.max + (p.unit.length() > 0 ? " " + p.unit : ""), tr + 4f, ty + 32f, 260f, 12.5f, valCol(pal), 0);
+        k.txtBoxL(c, "最小 " + p.min + (p.unit.length() > 0 ? " " + p.unit : ""), tl - 4f, ty + 32f, 260f, UiTokens.FS_CAPTION, valCol(pal), 0);
+        k.txtBoxR(c, "最大 " + p.max + (p.unit.length() > 0 ? " " + p.unit : ""), tr + 4f, ty + 32f, 260f, UiTokens.FS_CAPTION, valCol(pal), 0);
 
         if (glassParam) {
             int dVal = "glass_density".equals(p.key) ? s.editIntVal : prefs.glassDensity;
@@ -457,8 +467,8 @@ final class SettingsRenderer {
             float cy0 = sy + sh + 10f, cy1 = 636f;
             if (pal.glass) pal.drawGlassSurface(c, sx, cy0, sx + sw, cy1, 18f, 1f);
             else k.round(c, sx, cy0, sx + sw, cy1, 16f, 0xCCFFFFFF);
-            k.txtBoxL(c, "实时样片：左大玻璃片 · 右上玻璃圆 · 右下玻璃胶囊同步随滑块变化", sx + 20f, (cy0 + cy1) / 2f + 4.5f, 660f, 12.5f, pal.label, 1);
-            k.txtBoxR(c, "浓度 " + dVal + "%   高光 " + hVal + "%", sx + sw - 20f, (cy0 + cy1) / 2f + 4.5f, 340f, 13f, pal.accent, 4);
+            k.txtBoxL(c, "实时玻璃样片，随滑块同步预览", sx + 20f, (cy0 + cy1) / 2f + 4.5f, 660f, UiTokens.FS_CAPTION, pal.label, 1);
+            k.txtBoxR(c, "浓度 " + dVal + "%   高光 " + hVal + "%", sx + sw - 20f, (cy0 + cy1) / 2f + 4.5f, 340f, UiTokens.FS_CAPTION, pal.accent, 1);
         } else {
             float boxTop = ty + 76f;
             if (s.editError.length() > 0) {
@@ -466,7 +476,7 @@ final class SettingsRenderer {
                 k.circle(c, innerL + 24f, boxTop + 24f, 10.5f, pal.red);
                 k.txtBoxC(c, "!", innerL + 24f, boxTop + 28.5f, 14f, 12f, 0xFFFFFFFF, 2);
                 k.txtBoxL(c, s.editError, innerL + 44f, boxTop + 29f, innerW - 70f, 13.5f, pal.red, 4);
-                k.txtBoxL(c, "当前生效仍为 " + Params.displayValue(p, st, prefs) + " · 左右键调整后重试，返回键放弃", innerL + 6f, boxTop + 74f, innerW - 12f, 12.5f, pal.label2, 1);
+                k.txtBoxL(c, "当前生效仍为 " + Params.displayValue(p, st, prefs) + "，左右键调整后重试，返回键放弃", innerL + 6f, boxTop + 74f, innerW - 12f, UiTokens.FS_CAPTION, pal.label2, 0);
             } else if (s.saving) {
                 k.round(c, innerL, boxTop, innerR, boxTop + 64f, 14f, pal.accentSoft);
                 k.circle(c, innerL + 24f, boxTop + 32f, 10f, pal.accent);
@@ -476,19 +486,18 @@ final class SettingsRenderer {
                 k.round(c, innerL, boxTop, innerR, boxTop + 64f, 14f, pal.light ? 0x88FFFFFF : 0x881C1E26);
                 k.circle(c, innerL + 24f, boxTop + 32f, 10f, pal.accentSoft);
                 k.txtBoxC(c, "i", innerL + 24f, boxTop + 36.5f, 14f, 12f, pal.accent, 2);
-                String[] hl = k.wrapLines(p.longDesc, innerW - 90f, 12.5f, 0, 2);
+                String[] hl = k.wrapLines(p.longDesc, innerW - 90f, UiTokens.FS_CAPTION, 0, 2);
                 float baseY = hl.length > 1 ? boxTop + 27f : boxTop + 37f;
-                int infCol = pal.glass && pal.light ? 0xFF4A4A54 : pal.label2;
                 for (int i = 0; i < hl.length && i < 2; i++) {
-                    k.txtBoxL(c, hl[i], innerL + 44f, baseY + i * 21f, innerW - 90f, 12.5f, infCol, 0);
+                    k.txtBoxL(c, hl[i], innerL + 44f, baseY + i * 21f, innerW - 90f, UiTokens.FS_CAPTION, pal.label2, 0);
                 }
             }
-            k.txtBoxL(c, "参数键 " + p.key + "   安全范围 " + p.min + "–" + p.max + " " + p.unit,
-                    innerL + 4f, 622f, innerW - 8f, 12f, valCol(pal), 0);
+            k.txtBoxL(c, "安全范围 " + p.min + "–" + p.max + (p.unit.length() > 0 ? " " + p.unit : ""),
+                    innerL + 4f, 622f, innerW - 8f, UiTokens.FS_CAPTION, valCol(pal), 0);
         }
 
         drawBottomBar(k, c, pal, "左右 ±" + p.step + "   上下 ±" + p.coarse + "   OK 保存生效   返回放弃",
-                s.saving ? "正在保存…" : "左右微调 · 上下粗调", false);
+                s.saving ? "正在保存…" : "左右微调，上下粗调", false);
     }
 
     private String firstSentence(String desc) {
@@ -501,8 +510,8 @@ final class SettingsRenderer {
         Params.Spec p = s.editParam;
         float groupTop;
         if (pal.glass) {
-            drawHero(k, c, pal, 92f, 204f, catColor(pal, s.setCat), paramGlyph(p, s.setCat), p.title, p.sub);
-            groupTop = 224f;
+            drawHero(k, c, pal, 88f, 186f, catColor(pal, s.setCat), paramGlyph(p, s.setCat), p.title, p.sub);
+            groupTop = 204f;
         } else {
             drawIos18LargeTitle(k, c, pal, p.title, p.sub);
             groupTop = 150f;
@@ -510,7 +519,7 @@ final class SettingsRenderer {
 
         int n = p.choices.length;
         int visRows = Math.min(n, SettingsState.VISIBLE_CHOICES);
-        float rowH = 62f;
+        float rowH = pal.glass ? 60f : 62f;
         s.layoutGroupTop = groupTop; s.layoutRowH = rowH; s.layoutStep = rowH;
         float cardBottom = groupTop + visRows * rowH;
         drawGroupCard(k, c, pal, CL, groupTop, CR, cardBottom);
@@ -529,21 +538,19 @@ final class SettingsRenderer {
             float y = groupTop + v * rowH, cy = y + rowH / 2f;
             boolean sel = i == s.choiceIdx;
             float textLeft = CL + 38f;
-            k.txtBoxL(c, p.choiceLabels[i], textLeft, cy + 8.5f, CR - 170f - textLeft, 20f, pal.label, 1);
+            k.txtBoxL(c, p.choiceLabels[i], textLeft, cy + 6.5f, CR - 170f - textLeft, UiTokens.FS_TITLE, pal.label, 1);
             if (sel) k.checkmark(c, CR - 44f, cy, pal.label);
         }
 
         String desc = p.choiceDescs != null && s.choiceIdx < p.choiceDescs.length ? p.choiceDescs[s.choiceIdx] : "";
-        float cft = cardBottom + 10f, cfb = Math.min(634f, cardBottom + 62f);
-        k.round(c, CL, cft, CR, cfb, pal.glass ? 18f : 12f, pal.glass ? (pal.light ? 0xE8FFFFFF : 0xF0242836) : pal.groupCard);
-        float fy = (cft + cfb) * 0.5f + 4.5f;
-        String[] fl = k.wrapLines(desc, CW - (n > SettingsState.VISIBLE_CHOICES ? 210f : 44f), 13f, 0, 2);
-        float fyStart = fl.length > 1 ? (cft + 23f) : fy;
+        float textMaxW = CW - (n > SettingsState.VISIBLE_CHOICES ? 210f : 44f);
+        String[] fl = k.wrapLines(desc, textMaxW, UiTokens.FS_CAPTION, 0, 2);
+        float fyStart = fl.length > 1 ? (cardBottom + 30f) : (cardBottom + 36f);
         for (int i = 0; i < fl.length && i < 2; i++) {
-            k.txtBoxL(c, fl[i], CL + 20f, fyStart + i * 21f, CW - (n > SettingsState.VISIBLE_CHOICES ? 210f : 44f), 13f, pal.label2, 1);
+            k.txtBoxL(c, fl[i], CL + 6f, fyStart + i * 22f, textMaxW, UiTokens.FS_CAPTION, pal.label2, 0);
         }
         if (n > SettingsState.VISIBLE_CHOICES) {
-            k.txtBoxR(c, "第 " + (s.choiceIdx + 1) + " / " + n + " 个", CR - 20f, fy, 170f, 12.5f, valCol(pal), 1);
+            k.txtBoxR(c, "第 " + (s.choiceIdx + 1) + " / " + n + " 个", CR - 20f, fyStart, 170f, UiTokens.FS_CAPTION, valCol(pal), 0);
         }
         drawBottomBar(k, c, pal, "上下键 选择选项   OK 保存选择   返回键 放弃修改", s.saving ? "正在保存…" : "方向键选择", false);
     }
@@ -564,29 +571,28 @@ final class SettingsRenderer {
             k.txt(c, "外观", 70f, 49f, 15f, pal.label, 1);
         }
 
-        // 4 monochrome group tabs with ONE smooth sliding dark capsule (zero blue pills)
+        // 分组切换：iOS 分段控件风格玻璃底轨 + 柔滑浅色选中滑块（去掉突兀深蓝整块胶囊）
         float tabX = s.wpTabX >= 0f ? s.wpTabX : SettingsState.wpTabLeft(s.wpGroup);
-        for (int g = 0; g < Wallpapers.GROUP_NAMES.length; g++) {
-            float tx0 = SettingsState.wpTabLeft(g), ty = 20f, th = 42f;
-            k.round(c, tx0, ty, tx0 + SettingsState.WP_TAB_W, ty + th, 21f,
-                    pal.glass ? (pal.light ? 0xB8FFFFFF : 0x8C262C3A) : pal.groupCard);
-        }
-        k.round(c, tabX, 20f, tabX + SettingsState.WP_TAB_W, 62f, 21f, pal.focusRing);
+        float trackL = SettingsState.wpTabLeft(0) - 4f;
+        float trackR = SettingsState.wpTabLeft(Wallpapers.GROUP_NAMES.length - 1) + SettingsState.WP_TAB_W + 4f;
+        k.round(c, trackL, 18f, trackR, 64f, UiTokens.R_FULL, pal.glass ? (pal.light ? 0x5CFFFFFF : 0x40262C3A) : pal.segTrack);
+        k.round(c, tabX, 21f, tabX + SettingsState.WP_TAB_W, 61f, UiTokens.R_FULL, pal.glass ? (pal.light ? 0xF2FFFFFF : 0xCC5A6275) : pal.segSel);
         for (int g = 0; g < Wallpapers.GROUP_NAMES.length; g++) {
             float tx0 = SettingsState.wpTabLeft(g);
-            float near = Colors.clamp01(1f - Math.abs(tabX - tx0) / 170f);
-            int tcol = Colors.blend(pal.label, pal.light ? 0xFFFFFFFF : 0xFF141418, near);
-            k.txtBoxC(c, Wallpapers.GROUP_NAMES[g], tx0 + SettingsState.WP_TAB_W / 2f, 46.5f, SettingsState.WP_TAB_W - 20f, 15f, tcol, 1);
+            float near = Colors.clamp01(1f - Math.abs(tabX - tx0) / (SettingsState.WP_TAB_W * 0.9f));
+            int tcol = Colors.blend(pal.label2, pal.label, near);
+            k.txtBoxC(c, Wallpapers.GROUP_NAMES[g], tx0 + SettingsState.WP_TAB_W / 2f, 47.5f, SettingsState.WP_TAB_W - 20f, UiTokens.FS_BODY, tcol, 1);
         }
         if (s.wpZone == 0) {
-            k.strokeRound(c, tabX - 5f, 15f, tabX + SettingsState.WP_TAB_W + 5f, 67f, 26f, pal.focusRing, 2.4f);
+            k.focusRing(c, tabX, 21f, tabX + SettingsState.WP_TAB_W, 61f, UiTokens.R_FULL, 1f);
         }
 
-        // Top-right 扫码传壁纸 button (dark monochrome capsule + neutral focus ring when focused)
+        // Top-right 扫码传壁纸 button (glass capsule instead of heavy black pill)
         float bl = 992f, br = 1216f;
-        k.round(c, bl, 20f, br, 62f, 21f, pal.light ? 0xFF1C1C1E : 0xFFF2F2F7);
-        k.txtBoxC(c, "+ 扫码传壁纸", (bl + br) / 2f, 46.5f, br - bl - 24f, 14.5f, pal.light ? 0xFFFFFFFF : 0xFF141418, 1);
-        if (s.wpZone == 2) k.strokeRound(c, bl - 5f, 15f, br + 5f, 67f, 26f, pal.focusRing, 2.8f);
+        if (pal.glass) k.card(c, bl, 18f, br, 64f, UiTokens.R_FULL);
+        else k.round(c, bl, 18f, br, 64f, UiTokens.R_FULL, pal.groupCard);
+        k.txtBoxC(c, "+ 扫码传壁纸", (bl + br) / 2f, 47.5f, br - bl - 24f, UiTokens.FS_BODY, pal.accent, 1);
+        if (s.wpZone == 2) k.focusRing(c, bl, 18f, br, 64f, UiTokens.R_FULL, 1f);
 
         int count = Wallpapers.countOf(s.wpGroup);
         if (count == 0) {
@@ -640,11 +646,11 @@ final class SettingsRenderer {
 
             // Name capsule with dark label on clean frosted plate (always high contrast)
             String label = Wallpapers.labelOf(wpId);
-            float lw = Math.min(TW_, k.measure(label, 13.5f, 1) + 30f);
+            float lw = Math.min(TW_, k.measure(label, UiTokens.FS_CAPTION, 0) + 32f);
             float cx = x + TW_ / 2f;
             float py0 = y + TH_ + 18f, py1 = py0 + 32f; // uniform 18px below thumb -> always clears focus ring outer bottom
-            k.round(c, cx - lw / 2f, py0, cx + lw / 2f, py1, 16f, pal.light ? 0xF2FFFFFF : 0xF222262E);
-            k.txtBoxC(c, label, cx, (py0 + py1) / 2f + 4.8f, lw - 16f, 13.5f, pal.label, active ? 4 : 0);
+            k.round(c, cx - lw / 2f, py0, cx + lw / 2f, py1, UiTokens.R_FULL, pal.light ? 0xD9FFFFFF : 0xD922262E);
+            k.txtBoxC(c, label, cx, (py0 + py1) / 2f + 5f, lw - 16f, UiTokens.FS_CAPTION, pal.label, active ? 2 : 0);
         }
         c.restoreToCount(cs);
 
@@ -653,8 +659,7 @@ final class SettingsRenderer {
             float fx = s.wpFocusCx > 0f ? s.wpFocusCx : (124f + (s.wpIdx % 3) * 356f + TW_ / 2f);
             float fy = s.wpFocusCy > 0f ? s.wpFocusCy : (132f + (s.wpIdx / 3) * 238f + TH_ / 2f);
             float w = TW_ + 12f, h = TH_ + 12f;
-            k.strokeRound(c, fx - w / 2f - 3f, fy - h / 2f - 3f, fx + w / 2f + 3f, fy + h / 2f + 3f, 27f, pal.focusRing, 3.6f);
-            k.strokeRound(c, fx - w / 2f, fy - h / 2f, fx + w / 2f, fy + h / 2f, 24f, pal.light ? 0xF0FFFFFF : 0x40202430, 1.6f);
+            k.focusRing(c, fx - w / 2f, fy - h / 2f, fx + w / 2f, fy + h / 2f, 24f, 1f);
         }
 
         // Row position dots between grid and bottom bar (shows current scroll band across all 10 items)
@@ -668,7 +673,7 @@ final class SettingsRenderer {
 
         String hint = s.wpZone == 2 ? "按 OK 打开扫码传壁纸   方向键返回分组标签"
                 : (s.wpZone == 0 ? "左右键 切换分组   OK/下键 选壁纸   上键 去扫码上传" : "方向键浏览壁纸   OK 应用壁纸   上键回分组标签");
-        drawBottomBar(k, c, pal, hint + (s.wallReturnPage != SettingsState.PAGE_SETTINGS ? "  返回回原页" : ""), "本组 " + count + " 张 · 第 " + (s.wpIdx + 1) + " 张", true);
+        drawBottomBar(k, c, pal, hint + (s.wallReturnPage != SettingsState.PAGE_SETTINGS ? "  返回回原页" : ""), "本组 " + count + " 张，第 " + (s.wpIdx + 1) + " 张", true);
     }
 
     private static float cxSafe(float x) { return x + TW_ / 2f; }
@@ -677,7 +682,7 @@ final class SettingsRenderer {
 
     private void drawCardsEditor(CanvasKit k, Canvas c, SettingsState s, AppSettings prefs, Palette pal, ScreenModel model) {
         drawBackChrome(k, c, pal, pal.glass ? null : "返回", "");
-        k.txtBoxL(c, "自定义主页卡片", CL, 118f, CW, 30f, pal.label, 2);
+        k.txtBoxL(c, "自定义主页卡片", CL, 114f, CW, UiTokens.FS_HEADLINE, pal.label, 2);
         k.txtBoxL(c, "左右键选择卡槽，上下键或 OK 更换该卡片的指标内容，实时预览并保存", CL, 152f, CW, 14f, valCol(pal), 0);
 
         float t = 184f, h = 188f, w = SettingsState.CARD_ED_W;
@@ -706,13 +711,13 @@ final class SettingsRenderer {
         }
 
         float cardFocusX = s.cardFocusX > 0f ? s.cardFocusX : (SettingsState.cardEditorLeft(s.cardSlot) + w / 2f);
-        k.strokeRound(c, cardFocusX - w / 2f - 6f, t - 6f, cardFocusX + w / 2f + 6f, t + h + 6f, rad + 6f, pal.focusRing, 3f);
+        k.focusRing(c, cardFocusX - w / 2f, t, cardFocusX + w / 2f, t + h, rad, 1f);
 
         // Available metric catalog card (2 rows x 4 chips, highlights the metric currently in edited slot)
         float boxT = 400f, boxB = 624f;
         drawGroupCard(k, c, pal, CL, boxT, CR, boxB, pal.glass ? 28f : 16f);
         int curType = prefs.homeCards[s.cardSlot];
-        k.txtBoxL(c, "指标卡片库（8 种可添加 / 更换）", CL + 24f, boxT + 34f, 560f, 16f, pal.label, 4);
+        k.txtBoxL(c, "指标卡片库", CL + 24f, boxT + 34f, 560f, UiTokens.FS_BODY, pal.label, 2);
         k.txtBoxR(c, "当前卡片槽 " + (s.cardSlot + 1) + " 正在显示：" + ScreenModel.CARD_CATALOG[curType],
                 CR - 24f, boxT + 34f, 520f, 13.5f, pal.label2, 1);
 
@@ -787,7 +792,7 @@ final class SettingsRenderer {
         float rx = qr + 32f, rr = CR;
         k.txtBoxL(c, "局域网扫码传壁纸", rx, 128f, rr - rx, 28f, pal.label, 2);
         k.circle(c, rx + 6f, 158f, 4.5f, lanRunning ? pal.green : pal.red);
-        k.txtBoxL(c, lanRunning ? (lanStatusText + " · 同一局域网直连") : lanStatusText, rx + 20f, 163f, rr - rx - 24f, 14f, lanRunning ? pal.label : pal.red, 1);
+        k.txtBoxL(c, lanRunning ? (lanStatusText + "，同一局域网直连") : lanStatusText, rx + 20f, 163f, rr - rx - 24f, UiTokens.FS_BODY, lanRunning ? pal.label : pal.red, 0);
 
         drawGroupCard(k, c, pal, rx, 182f, rr, 384f, pal.glass ? 28f : 16f);
         String[] steps = {
@@ -797,7 +802,7 @@ final class SettingsRenderer {
         };
         for (int i = 0; i < 3; i++) {
             float cy = 222f + i * 58f;
-            k.circle(c, rx + 36f, cy - 5f, 13f, pal.focusRing);
+            k.circle(c, rx + 36f, cy - 5f, 13f, pal.accent);
             k.txtBoxC(c, String.valueOf(i + 1), rx + 36f, cy - 0.5f, 20f, 13f, pal.light ? 0xFFFFFFFF : 0xFF141418, 4);
             k.txtBoxL(c, steps[i], rx + 62f, cy, rr - rx - 86f, 15f, pal.label, 1);
         }
@@ -820,7 +825,7 @@ final class SettingsRenderer {
             if (bm != null && !bm.isRecycled()) c.drawBitmap(bm, null, rf, bmpPaint);
             c.restoreToCount(cs);
             k.txtBoxL(c, "最新壁纸已就绪", tx + tw + 20f, ty + 34f, rr - (tx + tw + 20f) - 20f, 17f, pal.label, 4);
-            k.txtBoxL(c, "本次已传 " + s.upSessionCount + " 张 · 自定义组共 " + cCount + " 张", tx + tw + 20f, ty + 64f, rr - (tx + tw + 20f) - 20f, 13.5f, pal.label2, 0);
+            k.txtBoxL(c, "本次已传 " + s.upSessionCount + " 张，自定义组共 " + cCount + " 张", tx + tw + 20f, ty + 64f, rr - (tx + tw + 20f) - 20f, UiTokens.FS_CAPTION, pal.label2, 0);
         } else {
             k.txtBoxL(c, "等待手机扫码上传…", rx + 26f, 456f, rr - rx - 52f, 18f, pal.label, 4);
             k.txtBoxL(c, "上传成功后这里会立刻出现缩略图，电视背景也会实时换新", rx + 26f, 492f, rr - rx - 52f, 13.5f, valCol(pal), 0);
@@ -851,7 +856,7 @@ final class SettingsRenderer {
     // ---------- Whitelist & Report ----------
 
     private void drawWhitelist(CanvasKit k, Canvas c, SettingsState s, GuardState st, Palette pal) {
-        drawBackChrome(k, c, pal, pal.glass ? null : "安全与诊断", "第 2 级 · 多选");
+        drawBackChrome(k, c, pal, pal.glass ? null : "安全与诊断", "第 2 级，多选");
         drawHero(k, c, pal, 92f, 204f, pal.green, Icons.SHIELD, "自定义保护名单",
                 "勾选后永不参与 Shizuku 清理与大户定位；默认保护 Aerial、AirPlay 与代理。系统核心、Shizuku 与当前前台始终排除。");
 
@@ -861,9 +866,9 @@ final class SettingsRenderer {
         drawGroupCard(k, c, pal, CL, groupTop, CR, cardBottom);
 
         if (!s.wlLoaded) {
-            k.txtBoxC(c, s.wlLoadFailed ? "未获取到应用列表 · 按 OK 键重试加载" : "正在后台读取已安装应用列表…", 640f, 360f, CW - 80f, 17f, s.wlLoadFailed ? pal.accent : pal.label2, 1);
+            k.txtBoxC(c, s.wlLoadFailed ? "未获取到应用列表，按 OK 键重试加载" : "正在后台读取已安装应用列表…", 640f, 360f, CW - 80f, 17f, s.wlLoadFailed ? pal.accent : pal.label2, 1);
         } else if (s.wlApps.size() == 0) {
-            k.txtBoxC(c, "暂无可列出的应用 · 按 OK 键重新加载", 640f, 360f, CW - 80f, 16f, pal.label2, 1);
+            k.txtBoxC(c, "暂无可列出的应用，按 OK 键重新加载", 640f, 360f, CW - 80f, 16f, pal.label2, 1);
         } else {
             for (int v = 0; v < vis - 1; v++) {
                 if (s.wlScroll + v + 1 < s.wlApps.size()) drawSeparator(k, c, pal, CL + 70f, groupTop + (v + 1) * rowH);
@@ -882,7 +887,7 @@ final class SettingsRenderer {
                 Icons.iconSquare(k, c, iconLeft + iconSz / 2f, cy, iconSz, checked ? pal.accent : 0xFF8E8E93, Icons.SHIELD);
                 float textLeft = CL + 72f;
                 k.txtBoxL(c, app[1], textLeft, cy + 5.5f, 468f, 15.5f, pal.label, focus ? 1 : 0);
-                String pkg = app[0] + ("1".equals(app[2]) ? "  ·  系统" : "");
+                String pkg = app[0] + ("1".equals(app[2]) ? "    系统" : "");
                 k.txtBoxL(c, pkg, 616f, cy + 5f, 500f, 12f, valCol(pal), 0);
                 if (checked) k.checkmark(c, CR - 44f, cy, pal.accent);
             }
@@ -890,13 +895,13 @@ final class SettingsRenderer {
 
         int fCol = pal.label2;
         boolean hasErr = s.wlLastError != null && s.wlLastError.length() > 0;
-        String status = hasErr ? s.wlLastError : (s.wlSyncing ? "正在同步到守护配置…" : (s.wlDirty ? "已修改 · 停止操作后自动保存" : "改动已保存并生效"));
+        String status = hasErr ? s.wlLastError : (s.wlSyncing ? "正在同步到守护配置…" : (s.wlDirty ? "已修改  停止操作后自动保存" : "改动已保存并生效"));
         int statusCol = hasErr ? pal.red : (s.wlSyncing ? pal.accent : fCol);
         k.txtBoxL(c, status, CL + 10f, cardBottom + 30f, 790f, 13f, statusCol, hasErr ? 2 : 1);
         k.txtBoxR(c, "已勾选 " + s.wlExtra.size() + " 个   第 " + (s.wlApps.size() == 0 ? 0 : s.wlFocus + 1) + " / " + s.wlApps.size() + " 个",
                 CR - 8f, cardBottom + 30f, 360f, 12.5f, fCol, 1);
 
-        drawBottomBar(k, c, pal, "OK 勾选/取消   左右翻页   返回自动保存回上级", "自动同步 · 精确回执", true);
+        drawBottomBar(k, c, pal, "OK 勾选/取消   左右翻页   返回自动保存回上级", "自动同步  精确回执", true);
     }
 
     private void drawReport(CanvasKit k, Canvas c, SettingsState s, Palette pal) {
@@ -926,6 +931,6 @@ final class SettingsRenderer {
         c.restoreToCount(cs);
 
         drawBottomBar(k, c, pal, "↑↓ 行滚动   ←→ 横向查看长行   OK 翻页（每 15 秒自动刷新）",
-                (s.reportCol > 0 ? ("横移 " + s.reportCol + " · ") : "") + "第 " + (total == 0 ? 0 : s.reportScroll + 1) + "–" + Math.min(total, s.reportScroll + maxLines) + " / " + total + " 行", pal.glass);
+                (s.reportCol > 0 ? ("横移 " + s.reportCol + "  ") : "") + "第 " + (total == 0 ? 0 : s.reportScroll + 1) + "–" + Math.min(total, s.reportScroll + maxLines) + " / " + total + " 行", pal.glass);
     }
 }
