@@ -302,7 +302,7 @@ final class DiagnosticPanel {
         b.setStateListAnimator(null);
         final Drawable normalBg = selected ? selectedDrawable(b)
                 : glassBg(b, 1, UiTokens.R_FULL);
-        final int normalText = selected ? theme.accent : theme.text;
+        final int normalText = selected ? (theme.light ? theme.onPrimaryContainer : 0xFFFFFFFF) : theme.text;
         b.setTextColor(new android.content.res.ColorStateList(new int[][]{
                 new int[]{android.R.attr.state_focused},
                 new int[]{android.R.attr.state_pressed},

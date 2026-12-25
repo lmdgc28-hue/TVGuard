@@ -115,7 +115,7 @@ final class GlassDrawable extends Drawable {
         } else if (mode == 2) {
             tintPaint.setColor(Colors.withAlpha(theme.accent, theme.light ? 28 : 48));
         } else {
-            tintPaint.setColor(Colors.withAlpha(theme.accent, theme.light ? 36 : 64));
+            tintPaint.setColor(Colors.withAlpha(theme.accent, theme.light ? 36 : 50));
         }
         canvas.drawRoundRect(rf, radiusPx, radiusPx, tintPaint);
 
