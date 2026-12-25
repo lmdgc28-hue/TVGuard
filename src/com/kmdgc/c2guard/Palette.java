@@ -458,8 +458,11 @@ final class Palette {
 
     void drawGlassSurfaceSnapshot(Canvas c, float l, float t, float r, float b, float rad) {
         rf.set(l, t, r, b);
-        if (glass && !glassBgBlur.isRecycled()) {
-            c.drawBitmap(glassBgBlur, null, rf, bmpPaint);
+        if (glass && !glassBgBlur.isRecycled() && blurShaderPaint != null) {
+            // 必须走同一圆角形状采样模糊底：旧实现直接 drawBitmap(矩形) + 圆角 tint，导致卡片四角在圆角之外
+            // 漏出一块方形模糊底（用户截图里的"图框边边"/方角块），切页快照放大后格外明显。
+            applyBlurShaderMatrix(blurShaderPaint, l, t, r, b);
+            c.drawRoundRect(rf, rad, rad, blurShaderPaint);
         }
         float curDens = densAnim < 0f ? densTNorm : densAnim;
         float tintA = glassTintAlpha(curDens, light);

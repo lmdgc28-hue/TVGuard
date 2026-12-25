@@ -25,6 +25,11 @@ final class CanvasKit {
         resetPaints();
     }
 
+    /** 轻量图标专用构造：不带 Palette（原生列表 IconTile 复用 Icons 矢量图标，不触发调色板/位图分配）。 */
+    CanvasKit() {
+        this.pal = null;
+    }
+
     void resetPaints() {
         p.setShader(null); p.setAlpha(255); p.setStyle(Paint.Style.FILL);
         p.setStrokeWidth(1f); p.setStrokeCap(Paint.Cap.BUTT); p.setStrokeJoin(Paint.Join.MITER);

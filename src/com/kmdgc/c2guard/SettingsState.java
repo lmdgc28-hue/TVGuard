@@ -345,6 +345,24 @@ final class SettingsState {
         catItemMem[setCat] = itemIdx;
     }
 
+    // ---- Touch helpers (phone / touch TV): select rows directly without a remote ---- 
+    void touchEnterCategory() {
+        itemIdx = catItemMem[setCat]; itemScroll = 0; adjustItemScroll(); setZone = 1;
+    }
+
+    void touchSelectItem(int idx) {
+        Params.Spec[] items = curItems();
+        if (idx < 0 || idx >= items.length) return;
+        itemIdx = idx; adjustItemScroll();
+    }
+
+    void touchSelectChoice(int idx) {
+        Params.Spec p = editParam;
+        if (p == null || p.choices == null) return;
+        if (idx < 0 || idx >= p.choices.length) return;
+        choiceIdx = idx; adjustChoiceScroll(p);
+    }
+
     private void adjustChoiceScroll(Params.Spec p) {
         if (p == null || p.choices == null) { choiceScroll = 0; return; }
         int n = p.choices.length;

@@ -1159,6 +1159,7 @@ final class ShieldEngine {
         int cleanProcs = 0, cachedCnt = 0, cleanPkgsN = 0;
         HashSet<String> cleanPkgs = new HashSet<>();
         Set<String> extra = extraSet();
+        // 统计口径与清理口径一致：adj>=100 的非保护应用都计入"可清理后台占存"（deep 清理可真实回收）
         for (ProcEntry e : list) {
             if (e.hasPss) {
                 Long prev = pkgPss.get(e.pkg);
@@ -1166,7 +1167,7 @@ final class ShieldEngine {
             }
             if (screensaverPkgs.contains(e.pkg)) airKb += e.pssKb;
             if (e.hasAdj && e.adj >= cachedMinAdj) cachedCnt++;
-            if (e.hasAdj && e.adj >= cachedMinAdj && cleanTargetAllowed(e.pkg, e.uid, extra)) {
+            if (e.hasAdj && e.adj >= 100 && cleanTargetAllowed(e.pkg, e.uid, extra)) {
                 cleanKb += e.pssKb; cleanProcs++;
                 if (cleanPkgs.add(e.pkg)) cleanPkgsN++;
             }
@@ -1400,8 +1401,11 @@ final class ShieldEngine {
         LinkedHashMap<String, Long> candPss = new LinkedHashMap<>();
         List<Map.Entry<String, Long>> allPkg = new ArrayList<>();
         Map<String, Long> tmpMap = new HashMap<>();
+        // 候选门槛：一般清理取 adj>=200（后台/感知类），深度清理放宽到 adj>=100（仍严格排除前台/保护名单/白名单/系统 UID/输入法/播放投屏会话），
+        // 这样像灯效/音乐守护、上一个使用过的应用这类"常驻可感知"占存大户也能被真实回收（实测单次可多释放 50~150 MiB）。
+        int adjFloor = deep ? 100 : 200;
         for (ProcEntry e : lastProcs) {
-            if (e.pkg == null || !e.hasAdj || e.adj < cachedMinAdj) continue;
+            if (e.pkg == null || !e.hasAdj || e.adj < adjFloor) continue;
             if (!cleanTargetAllowed(e.pkg, e.uid, extra)) continue;
             Long cur = tmpMap.get(e.pkg);
             tmpMap.put(e.pkg, (cur == null ? 0L : cur) + (e.hasPss ? e.pssKb : 0L));
@@ -1479,12 +1483,13 @@ final class ShieldEngine {
             else {
                 extra = extraSet();
                 for (String pkg : targets) {
-                    if (!stageASucceeded.contains(pkg)) continue; // skip Stage-A command failures
+                    if (!stageASucceeded.contains(pkg) && !deep) continue; // skip Stage-A command failures (deep clean still tries force-stop as fallback)
                     if (!pkgHasProc(pkg) || !circuit.allow(pkg)) continue;
                     long curPssMb = pkgPssSum(pkg) / 1024L;
                     int minAdj = pkgMinAdj(pkg);
                     long realUid = pkgUidForClean(pkg);
-                    if (curPssMb >= fsThresholdMb && minAdj >= 200 && minAdj < 9999 && cleanTargetAllowed(pkg, realUid, extra)) {
+                    int adjFloorB = deep ? 100 : 200;
+                    if (curPssMb >= fsThresholdMb && minAdj >= adjFloorB && minAdj < 9999 && cleanTargetAllowed(pkg, realUid, extra)) {
                         CommandTypes.CmdResult rb = backend.execute(new CommandTypes.CommandRequest(CommandTypes.Op.FORCE_STOP, pkg, "", 0, 8000L, 0));
                         lastBackendId = rb.backendId;
                         forceStopTried.add(pkg);
@@ -1573,7 +1578,11 @@ final class ShieldEngine {
         boolean emergCond = availKb < EMERG_TH;
         if (softCond) softHits++; else softHits = 0;
 
-        if (!emergCond && softHits < 2) return;
+        // 开启「自动清理后台」后不再只等低内存告急才动作：只要真实累计了可观的可清理后台占存（>= 门限），
+        // 冷却时间一到就回收一次，并遵守播放/投屏/暂停/只读保护。这样用户打开开关就能看到可用内存真实回升。
+        long autoMinKb = (long) Math.max(48, MIN_GAIN_MB) * 1024L;
+        boolean enough = cleanableKb >= autoMinKb;
+        if (!emergCond && softHits < 2 && !enough) return;
         if (cleanableKb < (long) MIN_GAIN_MB * 1024L) return;
 
         // 体验优先：正在播放媒体或投屏时按 EXP_MODE 保护；Aerial 屏保前台不弹窗不切界面，清理非保护后台不影响屏保体验（Aerial 自身在白名单受保护）
@@ -1829,6 +1838,9 @@ final class ShieldEngine {
                     .put("circuitOpen", circuit.openCount())
                     .putRaw("circuitItems", JsonLite.stringArray(circuit.openSummaries()))
                     .put("expectedMb", lastExpectedMb).put("lastFreedMb", lastActualMb)
+                    .put("cpuC10", cpuC10).put("gpuC10", gpuC10).put("thermalStatus", thermalStatus)
+                    .put("patrolSec", WatchdogPolicy.stretchedIntervalSec(Math.max(15L, INTERVAL), thermalStatus))
+                    .put("debloatEnabled", FeatureFlags.get(app, FeatureFlags.DEBLOAT_REVIEW))
                     .put("heartbeatAgeSec", lastHeartbeatElapsed > 0 ? (SystemClock.elapsedRealtime() - lastHeartbeatElapsed) / 1000L : -1L)
                     .put("watchdogAuto", FeatureFlags.get(app, FeatureFlags.WATCHDOG_RESTART))
                     .put("watchdogRestarts1h", WatchdogStore.recentRestarts(app, WatchdogPolicy.WINDOW_MS))

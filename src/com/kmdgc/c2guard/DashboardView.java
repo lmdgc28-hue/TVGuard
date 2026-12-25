@@ -89,7 +89,10 @@ final class DashboardView extends View {
     private boolean navNextValid = false;
     private final android.graphics.Paint snapBmpPaint = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
     private final android.graphics.RectF snapDst = new android.graphics.RectF(0f, 0f, UiConfig.W, UiConfig.H);
-    private static final int SNAP_W = 640, SNAP_H = 360;
+    // 1:1 逻辑画布分辨率快照（1280×720）。旧版 640×360 半分辨率在 4K 屏上放大 6 倍：
+    // 文字/图标先按半尺寸栅格化再放大，切页结束瞬间切回原生矢量绘制会产生明显的"文字变粗/位移一亮"跳变；
+    // 与逻辑画布 1:1 后几何位置逐像素对齐，仅 3.5MB/张（远小于 4K 实时重绘开销），过渡前后无缝衔接。
+    private static final int SNAP_W = 1280, SNAP_H = 720;
     private final android.graphics.Rect snapSrc = new android.graphics.Rect(0, 0, SNAP_W, SNAP_H);
 
     // Async double-buffered frosted backdrops (blur math runs off UI thread; zero bitmap recycling races)
@@ -394,6 +397,9 @@ final class DashboardView extends View {
             if (sbRaw[i] != null) { sbRaw[i].recycle(); sbRaw[i] = null; }
             if (sbOut[i] != null) { sbOut[i].recycle(); sbOut[i] = null; }
         }
+        for (android.graphics.Bitmap b : blurByKey.values()) if (b != null && !b.isRecycled()) b.recycle();
+        blurByKey.clear();
+        settingsRenderer.frostedParent = null;
         pal.release();
     }
 
@@ -618,6 +624,7 @@ final class DashboardView extends View {
                     pressAnim, confirmKind >= 0 || stylePanelOpen, segFocNow, segFocusAnim,
                     topFocus, topFocusAnim, topFocusPos, tileFocus, tileFocusAnim, tilePressAnim);
         } else {
+            settingsRenderer.frostedParent = parentBlurForCurrent();
             settingsRenderer.draw(kit, c, settings, state, prefs, pal, model, 0f, 0f);
         }
     }
@@ -787,9 +794,15 @@ final class DashboardView extends View {
         });
     }
 
-    /** Capture outgoing page before navigation into blurred backdrop for 2nd/3rd-level settings pages (works in reduced-motion too). */
+    /**
+     * Capture the outgoing page into a blurred backdrop indexed by its own page key.
+     * 同步完成（320×180 前缀和盒式模糊，约数毫秒），并且按"页"缓存模糊底：
+     * 目的地页面永远只引用"自己父页面"的模糊底，因此压栈/回退时背景不会因为异步到达或取错对象而整块换图（消除切页跳变与闪烁）。
+     */
+    private final java.util.HashMap<Integer, android.graphics.Bitmap> blurByKey = new java.util.HashMap<>();
+
     private void captureParentBlur() {
-        if (sbBusy) return;
+        final int srcKey = settings.page * 10 + settings.setZone;
         final int slot = sbToggle ? 1 : 0; sbToggle = !sbToggle;
         if (sbRaw[slot] == null) {
             sbRaw[slot] = BackdropBlur.newBitmap();
@@ -805,20 +818,358 @@ final class DashboardView extends View {
             sbCanvas[slot].restore();
             kit.resetPaints();
         }
-        sbBusy = true;
-        final android.graphics.Bitmap rawB = sbRaw[slot], outB = sbOut[slot];
-        BLUR_WORKER.execute(() -> {
-            BackdropBlur.blurInto(rawB, outB);
-            MAIN_HANDLER.post(() -> {
-                sbBusy = false;
-                settingsRenderer.frostedParent = outB;
-                forceFrame = true; wake();
-            });
-        });
+        android.graphics.Bitmap dst = blurByKey.get(srcKey);
+        if (dst == null || dst.isRecycled()) {
+            if (blurByKey.size() >= 10) { // 理论上最多 9 个页面 key；上限防御
+                java.util.Iterator<java.util.Map.Entry<Integer, android.graphics.Bitmap>> it = blurByKey.entrySet().iterator();
+                while (it.hasNext()) { android.graphics.Bitmap old = it.next().getValue(); it.remove(); if (old != null && !old.isRecycled()) old.recycle(); }
+            }
+            dst = BackdropBlur.newBitmap();
+            blurByKey.put(srcKey, dst);
+        }
+        BackdropBlur.blurInto(sbRaw[slot], dst);
+        sbBusy = false;
+        forceFrame = true;
+    }
+
+    /** 当前页面应使用的父页面模糊底（由页面层级关系决定，而非"上一次切页的来源"），保证往返切页背景完全一致。 */
+    private android.graphics.Bitmap parentBlurForCurrent() {
+        int pg = settings.page;
+        int key;
+        if (pg == SettingsState.PAGE_SETTINGS) key = settings.setZone == 0 ? 0 : 10;
+        else if (pg == SettingsState.PAGE_EDIT || pg == SettingsState.PAGE_WL || pg == SettingsState.PAGE_REPORT) key = 11;
+        else if (pg == SettingsState.PAGE_WALL) key = settings.wallReturnPage == SettingsState.PAGE_MAIN ? 0 : 11;
+        else if (pg == SettingsState.PAGE_CARDS) key = settings.cardsReturnPage == SettingsState.PAGE_MAIN ? 0 : 11;
+        else if (pg == SettingsState.PAGE_UPLOAD) key = settings.upReturnPage == SettingsState.PAGE_MAIN ? 0 : 11;
+        else key = 0;
+        android.graphics.Bitmap b = blurByKey.get(key);
+        if (b == null || b.isRecycled()) b = blurByKey.get(0);
+        return b != null && !b.isRecycled() ? b : null;
     }
 
     private void clickSound() {
         if (prefs.soundOn) playSoundEffect(SoundEffectConstants.CLICK);
+    }
+
+    // ================= Touch support (Android phones & touch TVs) =================
+    // 主界面是纯 Canvas 自绘 View，旧版完全未处理触摸事件 → 手机安装后点按无反应。
+    // 交互模型：点按 = 选中并激活所指控件（Dock / 4 张入口卡 / 4 张指标卡 / 分段控件 / 设置列表行 / 滑条轨道 / 调色盘），
+    // 滑动 = 方向键（左右切焦点/调滑条，上下换行），左上角返回圆钮 = 返回，编辑页右上角 = 保存。
+    private final float[] touchPt = new float[2];
+    private float tDownX, tDownY;
+    private long tDownAt;
+    private boolean tSwiped;
+
+    /** 物理触摸坐标 → 1280×720 逻辑画布坐标（与 onDraw 的居中缩放一致）。 */
+    private boolean toLogical(float x, float y, float[] out) {
+        float s = Math.min(getWidth() / (float) UiConfig.W, getHeight() / (float) UiConfig.H);
+        if (s <= 0f) return false;
+        float ox = (getWidth() - UiConfig.W * s) / 2f, oy = (getHeight() - UiConfig.H * s) / 2f;
+        out[0] = (x - ox) / s; out[1] = (y - oy) / s;
+        return true;
+    }
+
+    private void sendTouchKey(int keyCode) {
+        long now = android.os.SystemClock.uptimeMillis();
+        KeyEvent down = new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0);
+        onKeyDown(keyCode, down);
+        wake();
+    }
+
+    @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+        if (!toLogical(e.getX(), e.getY(), touchPt)) return super.onTouchEvent(e);
+        switch (e.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_DOWN:
+                tDownX = touchPt[0]; tDownY = touchPt[1];
+                tDownAt = android.os.SystemClock.uptimeMillis(); tSwiped = false;
+                lastInteractionNanos = System.nanoTime();
+                return true;
+            case android.view.MotionEvent.ACTION_MOVE: {
+                float dx = touchPt[0] - tDownX, dy = touchPt[1] - tDownY;
+                if (!tSwiped && Math.max(Math.abs(dx), Math.abs(dy)) > 40f) {
+                    tSwiped = true;
+                    boolean horizontal = Math.abs(dx) > Math.abs(dy);
+                    int key = horizontal ? (dx > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT)
+                            : (dy > 0 ? KeyEvent.KEYCODE_DPAD_DOWN : KeyEvent.KEYCODE_DPAD_UP);
+                    sendTouchKey(key);
+                }
+                return true;
+            }
+            case android.view.MotionEvent.ACTION_UP: {
+                float dx = touchPt[0] - tDownX, dy = touchPt[1] - tDownY;
+                if (!tSwiped && android.os.SystemClock.uptimeMillis() - tDownAt < 650L
+                        && Math.max(Math.abs(dx), Math.abs(dy)) < 28f) {
+                    handleTap(touchPt[0], touchPt[1]);
+                }
+                return true;
+            }
+            case android.view.MotionEvent.ACTION_CANCEL:
+                return true;
+        }
+        return true;
+    }
+
+    private int cardIndexAt(float lx) {
+        for (int i = 0; i < 4; i++) {
+            if (lx >= DashboardRenderer.CARD_XS[i] - 6f && lx <= DashboardRenderer.CARD_XS[i] + DashboardRenderer.CARD_W + 6f) return i;
+        }
+        return -1;
+    }
+
+    private void handleTap(float lx, float ly) {
+        lastInteractionNanos = System.nanoTime();
+        // 1. Canvas 确认弹窗：点在按钮区域选择并确认（默认安全项）；点其他位置 = 触发当前选中项（默认取消）
+        if (confirmKind >= 0) {
+            if (ly >= 424f && ly <= 514f) {
+                if (lx < 640f) { if (confirmBtn != 0) { confirmBtn = 0; clickSound(); wake(); } return; }
+                if (lx <= 880f) { if (confirmBtn != 1) { confirmBtn = 1; clickSound(); wake(); } else sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER); return; }
+            }
+            sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
+            return;
+        }
+        // 2. 外观快捷面板：点行选中；再点一次（或点右侧分段值）确认
+        if (stylePanelOpen) {
+            if (lx >= 330f && lx <= 950f && ly >= 188f && ly <= 460f) {
+                int row = Math.max(0, Math.min(3, (int) ((ly - 188f) / 68f)));
+                if (row >= 2) {
+                    if (stylePanelRow != row) { stylePanelRow = row; clickSound(); wake(); }
+                    sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
+                    return;
+                }
+                stylePanelRow = row; clickSound(); wake();
+                if (lx >= 650f) { // 点分段控件右半区域 = 切换当前值（OK 在面板内即切换）
+                    sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
+                }
+            }
+            return;
+        }
+        if (settings.page != SettingsState.PAGE_MAIN) { tapSettings(lx, ly); return; }
+
+        // 3. 主页：Dock / 入口卡 / 指标卡 / 分段控件
+        if (ly >= DashboardRenderer.DOCK_T && ly <= DashboardRenderer.DOCK_B) {
+            int idx = (int) ((lx - DashboardRenderer.DOCK_L) / DashboardRenderer.DOCK_SLOT);
+            idx = Math.max(0, Math.min(DashboardRenderer.DOCK_COUNT - 1, idx));
+            focus = idx; tileFocus = -1; topFocus = -1; segFocused = false;
+            clickSound(); wake();
+            sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
+            return;
+        }
+        if (ly >= DashboardRenderer.FEAT_T && ly <= DashboardRenderer.FEAT_T + DashboardRenderer.FEAT_H) {
+            int idx = cardIndexAt(lx);
+            if (idx >= 0) {
+                tileFocus = idx; lastTile = idx; topFocus = -1; segFocused = false;
+                clickSound(); wake();
+                sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
+            }
+            return;
+        }
+        if (ly >= DashboardRenderer.CARD_T && ly <= DashboardRenderer.CARD_T + DashboardRenderer.CARD_H) {
+            int idx = cardIndexAt(lx);
+            if (idx >= 0) {
+                topFocus = idx; tileFocus = -1; segFocused = false;
+                clickSound(); wake();
+                sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
+            }
+            return;
+        }
+        if (ly >= DashboardRenderer.SEG_T - 8f && ly <= DashboardRenderer.SEG_T + DashboardRenderer.SEG_H + 8f
+                && lx >= DashboardRenderer.SEG_L - 8f && lx <= DashboardRenderer.SEG_R + 8f) {
+            topFocus = -1; tileFocus = -1; segFocused = true;
+            boolean wantDetail = lx > DashboardRenderer.SEG_L + DashboardRenderer.SEG_W * 0.5f;
+            if (detail != wantDetail) { detail = wantDetail; rebuildModel(); }
+            clickSound(); wake();
+        }
+    }
+
+    private float setCl() { return pal.glass ? 84f : 60f; }
+    private float setCr() { return pal.glass ? 1196f : 1220f; }
+
+    private void tapSettings(float lx, float ly) {
+        // 左上返回圆钮（与 SettingsRenderer.drawBackChrome 对应）
+        float cl = setCl(), cr = setCr();
+        float bCx = cl + 28f;
+        float ddx = lx - bCx, ddy = ly - 46f;
+        if (ddx * ddx + ddy * ddy <= 40f * 40f) { sendTouchKey(KeyEvent.KEYCODE_BACK); return; }
+        // 编辑页右上角「保存」胶囊
+        if (settings.page == SettingsState.PAGE_EDIT && lx >= 1100f && ly >= 10f && ly <= 80f) {
+            sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER); return;
+        }
+        switch (settings.page) {
+            case SettingsState.PAGE_SETTINGS:
+                tapSettingsList(lx, ly, cr);
+                return;
+            case SettingsState.PAGE_EDIT:
+                if (tapEditor(lx, ly, cl, cr)) return;
+                sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
+                return;
+            case SettingsState.PAGE_CARDS: {
+                int slot = (int) ((lx - 108f + 11f) / 272f);
+                if (slot >= 0 && slot < 4 && lx >= 108f + slot * 272f - 11f && lx <= 108f + slot * 272f + 261f) {
+                    if (settings.cardSlot != slot) { settings.cardSlot = slot; clickSound(); wake(); }
+                    else sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
+                }
+                return;
+            }
+            case SettingsState.PAGE_WALL:
+                tapWall(lx, ly);
+                return;
+            default:
+                sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
+        }
+    }
+
+    private void tapSettingsList(float lx, float ly, float cr) {
+        float top = settings.layoutGroupTop > 100f ? settings.layoutGroupTop : 196f;
+        float step = settings.layoutRowH > 10f ? settings.layoutRowH : 56f;
+        if (settings.setZone == 0) {
+            int n = Params.CAT_NAMES.length;
+            int i = (int) Math.floor((ly - top) / step);
+            if (ly >= top && i >= 0 && i < n) {
+                settings.setCat = i;
+                settings.touchEnterCategory();
+                clickSound(); wake();
+            }
+            return;
+        }
+        Params.Spec[] items = settings.curItems();
+        float sa = settings.itemScrollAnim >= 0f ? settings.itemScrollAnim : settings.itemScroll;
+        int idx = (int) Math.floor((ly - top) / step + sa);
+        if (ly >= top && idx >= 0 && idx < items.length) {
+            settings.touchSelectItem(idx);
+            clickSound(); wake();
+            sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
+        }
+    }
+
+    /** 第三级编辑器触摸：滑条轨道点按直接设值、调色盘/HSV 条/精选色板点按直接取色，返回是否已处理。 */
+    private boolean tapEditor(float lx, float ly, float cl, float cr) {
+        Params.Spec p = settings.editParam;
+        if (p == null) return false;
+        if (p.type == Params.T_INT) {
+            float top = settings.layoutGroupTop > 100f ? settings.layoutGroupTop : 224f;
+            float ty = top + 148f;
+            if (Math.abs(ly - ty) <= 46f) {
+                float tl = cl + 52f, tr = cr - 52f;
+                float t = Colors.clamp01((lx - tl) / (tr - tl));
+                int steps = Math.max(1, (p.max - p.min) / Math.max(1, p.step));
+                int v = p.min + Math.round(t * steps) * Math.max(1, p.step);
+                v = Math.max(p.min, Math.min(p.max, v));
+                settings.editIntVal = v; settings.editError = "";
+                settingsHost.previewLocal(p.key, String.valueOf(v));
+                clickSound(); wake();
+                return true;
+            }
+            return false;
+        }
+        if (p.type == Params.T_FSIZE) {
+            float ty = 464f;
+            if (Math.abs(ly - ty) <= 48f) {
+                float tl = cl + 52f, tr = cr - 52f;
+                float t = Colors.clamp01((lx - tl) / (tr - tl));
+                int v = Math.round(p.min + t * (p.max - p.min));
+                v = Math.max(p.min, Math.min(p.max, v));
+                settings.editIntVal = v; settings.editError = "";
+                settingsHost.previewLocal(p.key, String.valueOf(v));
+                clickSound(); wake();
+                return true;
+            }
+            return false;
+        }
+        if (p.type == Params.T_FCOLOR) {
+            float x0 = cl, x1 = cl + 540f, rx = x1 + 24f;
+            // 2D 调色板
+            float bx = x0 + 26f, by = 302f, bw = (x1 - x0) - 52f, bh = 192f;
+            if (lx >= bx - 6f && lx <= bx + bw + 6f && ly >= by - 6f && ly <= by + bh + 6f) {
+                settings.colorZone = 1;
+                settings.editS = Math.round(Colors.clamp01((lx - bx) / bw) * 100f);
+                settings.editV = Math.max(20, Math.min(100, Math.round((1f - Colors.clamp01((ly - by) / bh)) * 100f)));
+                applyColorPick();
+                return true;
+            }
+            // 三条 HSV 滑条
+            float bL = rx + 108f, bR = cr - 30f;
+            for (int i = 0; i < 3; i++) {
+                float ty = 140f + i * 80f;
+                if (Math.abs(ly - ty) <= 24f && lx >= bL - 12f && lx <= bR + 12f) {
+                    float t = Colors.clamp01((lx - bL) / (bR - bL));
+                    settings.colorZone = i;
+                    if (i == 0) settings.editH = Math.min(359, Math.round(t * 360f));
+                    else if (i == 1) settings.editS = Math.round(t * 100f);
+                    else settings.editV = Math.max(20, Math.min(100, Math.round(t * 100f)));
+                    applyColorPick();
+                    return true;
+                }
+            }
+            // 4×4 精选色板
+            float gL = rx + 24f, gR = cr - 24f, cellW = (gR - gL) / 4f;
+            for (int idx = 0; idx < FontStyle.PALETTE_PRESETS.length; idx++) {
+                float cx = gL + cellW * (idx % 4 + 0.5f), cy = 472f + (idx / 4) * 40f;
+                if (Math.abs(lx - cx) <= cellW * 0.5f && Math.abs(ly - cy) <= 20f) {
+                    settings.colorZone = 3;
+                    settings.editPresetIdx = idx;
+                    settings.editColorVal = FontStyle.PALETTE_PRESETS[idx];
+                    if (settings.editColorVal.startsWith("#")) {
+                        float[] hsv = FontStyle.initialHsv(settings.editColorVal, pal.light);
+                        settings.editH = Math.round(hsv[0]); settings.editS = Math.round(hsv[1]); settings.editV = Math.round(hsv[2]);
+                    }
+                    settingsHost.previewLocal(p.key, settings.editColorVal);
+                    clickSound(); wake();
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (p.type == Params.T_CHOICE) {
+            float top = settings.layoutGroupTop > 100f ? settings.layoutGroupTop : 204f;
+            float step = settings.layoutRowH > 10f ? settings.layoutRowH : 60f;
+            int n = p.choices.length;
+            int v = (int) Math.floor((ly - top) / step) + settings.choiceScroll;
+            if (ly >= top && v >= 0 && v < n) {
+                settings.touchSelectChoice(v);
+                clickSound(); wake();
+                sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
+                return true;
+            }
+            return false;
+        }
+        return false;
+    }
+
+    private void applyColorPick() {
+        Params.Spec p = settings.editParam;
+        if (p == null) return;
+        int rgb = android.graphics.Color.HSVToColor(new float[]{settings.editH, settings.editS / 100f, settings.editV / 100f});
+        settings.editColorVal = String.format(java.util.Locale.US, "#%06X", rgb & 0xFFFFFF);
+        int pi = FontStyle.paletteIndexOf(settings.editColorVal);
+        if (pi >= 0) settings.editPresetIdx = pi;
+        settingsHost.previewLocal(p.key, settings.editColorVal);
+        clickSound(); wake();
+    }
+
+    private void tapWall(float lx, float ly) {
+        // 顶部分组标签 / 右上扫码上传按钮
+        if (ly <= 70f) {
+            if (lx >= 980f) { settings.wpZone = 2; clickSound(); wake(); sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER); return; }
+            int g = (int) Math.floor((lx - 116f) / 212f);
+            if (g >= 0 && g < Wallpapers.GROUP_NAMES.length && lx >= 128f + g * 212f - 8f) {
+                settings.wpGroup = g; settings.wpIdx = 0; settings.wpFirstRow = 0; settings.wpZone = 1;
+                settings.resetGalleryAnims(); clickSound(); wake();
+            }
+            return;
+        }
+        int count = Wallpapers.countOf(settings.wpGroup);
+        if (count <= 0) { sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER); return; }
+        float off = settings.currentWpRowOffset();
+        int col = (int) Math.floor((lx - 124f) / 356f);
+        int row = (int) Math.floor((ly - 132f) / 238f + off);
+        if (col >= 0 && col < 3 && row >= 0) {
+            int idx = row * 3 + col;
+            float cellX = 124f + col * 356f, cellY = 132f + (row - off) * 238f;
+            if (idx < count && lx >= cellX && lx <= cellX + 320f && ly >= cellY && ly <= cellY + 224f) {
+                if (settings.wpIdx == idx) sendTouchKey(KeyEvent.KEYCODE_DPAD_CENTER);
+                else { settings.wpIdx = idx; settings.wpZone = 1; clickSound(); wake(); }
+            }
+        }
     }
 
     private boolean isOkKey(int keyCode) {

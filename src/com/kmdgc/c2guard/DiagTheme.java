@@ -57,9 +57,10 @@ final class DiagTheme {
     GradientDrawable pageBackground(Context ctx) {
         GradientDrawable d = new GradientDrawable();
         // 半透明暖沙玻璃底：OverlayScaffold 下层已是磨砂模糊页面，透出柔光与色彩渐变
-        d.setColor(glass ? (light ? 0x59F8F2E9 : 0x661E2430) : canvas);
+        // 浅色更接近设置中心一级页的明亮通透玻璃底（原来偏灰暗）；深色保持沉稳炭蓝
+        d.setColor(glass ? (light ? 0xB8F8F6FC : 0x731E2430) : canvas);
         d.setCornerRadius(DesignTokens.dp(ctx, UiTokens.R_XL));
-        d.setStroke(DesignTokens.dp(ctx, 1), light ? 0x99FFFFFF : 0x2EFFFFFF);
+        d.setStroke(DesignTokens.dp(ctx, 1), light ? 0x66FFFFFF : 0x2EFFFFFF);
         return d;
     }
 

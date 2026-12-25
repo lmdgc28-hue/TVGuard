@@ -48,6 +48,10 @@ final class OverlayScaffold {
     private Runnable afterAction;
     private boolean closing, dismissed;
     private boolean isPanel;
+    /** 返回键拦截（返回 true = 已消费，不关闭弹窗）：用于面板内二级页 BACK 先回到诊断中心。 */
+    interface BackInterceptor { boolean intercept(); }
+    private BackInterceptor backInterceptor;
+    void setBackInterceptor(BackInterceptor b) { this.backInterceptor = b; }
 
     private static final ArrayList<OverlayScaffold> ACTIVE = new ArrayList<>();
     private static final android.os.Handler UI_HANDLER = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -69,7 +73,10 @@ final class OverlayScaffold {
         dialog.setOnDismissListener(d -> cleanupResources());
         dialog.setOnKeyListener((d, keyCode, event) -> {
             if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
-                if (event.getAction() == KeyEvent.ACTION_UP) dismiss();
+                if (event.getAction() == KeyEvent.ACTION_UP) {
+                    if (backInterceptor != null && backInterceptor.intercept()) return true;
+                    dismiss();
+                }
                 return true;
             }
             return false;
@@ -238,11 +245,11 @@ final class OverlayScaffold {
         for (int i = 0; i < group.getChildCount(); i++) {
             View c = group.getChildAt(i);
             if (c.getVisibility() != View.VISIBLE) continue;
-            if ((c instanceof android.widget.Button || c instanceof android.widget.EditText) && c.isFocusable()) return c;
             if (c instanceof ViewGroup) {
                 View inner = firstFocusable((ViewGroup) c);
                 if (inner != null) return inner;
-            }
+                if (c.isFocusable() && c.isClickable()) return c;
+            } else if (c.isFocusable() && c.isClickable()) return c;
         }
         return null;
     }

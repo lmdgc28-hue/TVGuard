@@ -48,9 +48,6 @@ final class SystemInsights {
     static NetworkReport probeNetwork(Context context, BackendCoordinator bc) {
         Context app = context.getApplicationContext();
         NetworkReport out = new NetworkReport();
-        if (!FeatureFlags.get(app, FeatureFlags.NETWORK_HEALTH)) {
-            out.note = "feature_flag_off"; return out;
-        }
         String gw = gatewayAddress(app);
         NetworkHealth.PingStat gs = new NetworkHealth.PingStat(), ds = new NetworkHealth.PingStat();
         if (gw != null && gw.length() > 0) {
