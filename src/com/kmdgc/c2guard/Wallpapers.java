@@ -141,6 +141,7 @@ final class Wallpapers {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Bitmap> eldest) { return size() > 30; }
     };
     private static final java.util.Set<String> thumbPending = new java.util.HashSet<>();
+    private static final java.util.Set<String> thumbFailed = new java.util.HashSet<>();
     private static final java.util.concurrent.ExecutorService thumbPool = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "c2-thumb-decode") { public void run() { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); super.run(); } }; t.setDaemon(true); return t;
     });
@@ -171,27 +172,32 @@ final class Wallpapers {
                 String key = id + "_" + w + "x" + h;
                 Bitmap c = thumbCache.get(key);
                 if (c != null && !c.isRecycled()) continue;
+                if (thumbFailed.contains(key)) continue;
                 if (thumbPending.add(key)) todo.add(id);
             }
         }
         if (todo.isEmpty()) return;
-        final Context app = ctx.getApplicationContext();
+        final Context app = ctx != null ? ctx.getApplicationContext() : null;
         thumbPool.execute(() -> {
+            boolean anyLoaded = false;
             for (String id : todo) {
-                Bitmap bm = decodeThumb(app, id, w, h);
                 String key = id + "_" + w + "x" + h;
+                Bitmap bm = null;
+                try { bm = decodeThumb(app, id, w, h); } catch (Throwable ignored) {}
                 synchronized (THUMB_LOCK) {
                     thumbPending.remove(key);
-                    if (bm != null) thumbCache.put(key, bm);
+                    if (bm != null && !bm.isRecycled()) { thumbCache.put(key, bm); anyLoaded = true; }
+                    else if (thumbFailed.size() < 128) thumbFailed.add(key);
                 }
             }
-            Runnable cb = onThumbBatch;
-            if (cb != null) mainHandler.post(() -> { Runnable r = onThumbBatch; if (r != null) r.run(); });
+            // 只有真正新增缓存才唤醒重绘：解码失败时不会陷入「重绘→重新请求→再失败」的死循环。
+            if (anyLoaded) mainHandler.post(() -> { Runnable r = onThumbBatch; if (r != null) r.run(); });
         });
     }
 
     static void trimMemory() {
         synchronized (THUMB_LOCK) {
+            thumbFailed.clear();
             for (Bitmap b : thumbCache.values()) {
                 if (b != null && !b.isRecycled()) b.recycle();
             }

@@ -90,6 +90,8 @@ final class DiagnosticPanel {
     private int bannerMode = BANNER_INFO, opSeq = 0;
     private long bannerHoldUntil = 0L;
 
+    /** 字体自定义层级：与设置中心列表页一致统一用二级（level=2），不再全部写死 3 导致中英文字号/颜色/字体与设置不一致。 */
+    private static final int DIAG_FONT_LEVEL = 2;
     private FrameLayout root, pageHost;
     private View currentPageView;
     private Runnable pageAnimRunner;
@@ -175,12 +177,11 @@ final class DiagnosticPanel {
         backLp.setMargins(0, 0, dp(10), 0);
         backBtn.setVisibility(View.INVISIBLE);
         headerBar.addView(backBtn, backLp);
-        headerTitle = label("", (int) UiTokens.OVERLAY_TITLE_SP, theme.text);
-        headerTitle.setTypeface(UiTokens.typeface(2));
+        headerTitle = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_TITLE, theme.text, 2);
+        headerTitle.setIncludeFontPadding(false);
         headerTitle.setPadding(dp(DesignTokens.XS), dp(DesignTokens.XS), dp(DesignTokens.XS), dp(DesignTokens.XS));
         headerBar.addView(headerTitle, new LinearLayout.LayoutParams(0, -2, 1));
-        headerMeta = new TextView(activity);
-        UiTokens.applyText(activity, headerMeta, UiTokens.FS_BODY, theme.text2, 0);
+        headerMeta = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_CAPTION, theme.text2, 0);
         headerMeta.setPadding(0, 0, dp(12), 0);
         headerBar.addView(headerMeta);
         headerBar.addView(closeButton());
@@ -567,12 +568,13 @@ final class DiagnosticPanel {
         }
         LinearLayout texts = column();
         texts.setFocusable(false); texts.setClickable(false);
-        TextView tt = new FontWidgets.Label(activity, 3, clickable ? UiTokens.FS_TITLE : UiTokens.FS_BODY, theme.text, 1);
+        boolean hubList = R_HUB.equals(route) || R_INTRO.equals(route);
+        TextView tt = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_TITLE, theme.text, hubList ? 1 : 0);
         tt.setText(title);
         tt.setIncludeFontPadding(false);
         texts.addView(tt);
         if (sub != null && sub.length() > 0) {
-            TextView st = new FontWidgets.Label(activity, 3, UiTokens.FS_CAPTION, theme.text2, 0);
+            TextView st = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_CAPTION, theme.text2, 0);
             st.setText(sub);
             st.setPadding(0, dp(3), 0, 0);
             texts.addView(st);
@@ -581,7 +583,7 @@ final class DiagnosticPanel {
         tlp.setMargins(glyph >= 0 ? px(14f) : px(2f), 0, dp(8), 0);
         rv.addView(texts, tlp);
 
-        TextView val = new FontWidgets.Label(activity, 3, UiTokens.FS_BODY, clickable ? theme.text2 : theme.text, clickable ? 0 : 1);
+        TextView val = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_BODY, theme.text2, theme.glass ? 1 : 0);
         val.setText(value == null ? "" : value);
         val.setGravity(Gravity.END);
         val.setMaxLines(2);
@@ -589,8 +591,7 @@ final class DiagnosticPanel {
         rv.addView(val);
 
         if (clickable) {
-            TextView chev = new TextView(activity);
-            UiTokens.applyText(activity, chev, UiTokens.FS_TITLE, theme.text3, 1);
+            TextView chev = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_TITLE, theme.text3, 1);
             chev.setText("\u203A");
             chev.setPadding(dp(8), 0, dp(2), 0);
             rv.addView(chev);
@@ -604,7 +605,7 @@ final class DiagnosticPanel {
 
     private void addFootnote(String text) {
         if (text == null || text.isEmpty()) return;
-        TextView f = new FontWidgets.Label(activity, 3, UiTokens.FS_CAPTION, theme.text2, 0);
+        TextView f = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_CAPTION, theme.text2, 0);
         f.setText(text);
         f.setPadding(dp(10), dp(12), dp(10), dp(4));
         f.setLineSpacing(dp(2), 1.12f);
@@ -615,9 +616,9 @@ final class DiagnosticPanel {
         LinearLayout bar = row();
         bar.setPadding(dp(18), dp(11), dp(18), dp(11));
         bar.setBackground(glassBg(bar, 4, UiTokens.R_LG));
-        TextView l = new FontWidgets.Label(activity, 3, UiTokens.FS_CAPTION, theme.text2, 0);
+        TextView l = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_CAPTION, theme.text2, 0);
         l.setText(left);
-        TextView r = new FontWidgets.Label(activity, 3, UiTokens.FS_CAPTION, theme.text, 1);
+        TextView r = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_CAPTION, theme.text, 1);
         r.setText(right);
         bar.addView(l, new LinearLayout.LayoutParams(0, -2, 1));
         bar.addView(r);
@@ -658,12 +659,12 @@ final class DiagnosticPanel {
         addListCard(card);
 
         // 状态脚注（与设置页脚注同样式，动态刷新）
-        TextView f = new FontWidgets.Label(activity, 3, UiTokens.FS_CAPTION, theme.text2, 0);
+        TextView f = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_CAPTION, theme.text2, 0);
         f.setPadding(dp(10), dp(12), dp(10), dp(4));
         f.setLineSpacing(dp(2), 1.12f);
         f.setText(R.string.diag_hub_footnote);
         content.addView(f, new LinearLayout.LayoutParams(-1, -2));
-        final TextView hubStat = new FontWidgets.Label(activity, 3, UiTokens.FS_CAPTION, theme.text, 1);
+        final TextView hubStat = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_CAPTION, theme.text, 1);
         hubStat.setPadding(dp(10), dp(6), dp(10), dp(4));
         content.addView(hubStat, new LinearLayout.LayoutParams(-1, -2));
         bindRow(hubStat, st -> activity.getString(R.string.diag_hub_stat_line_fmt,
@@ -716,7 +717,7 @@ final class DiagnosticPanel {
         LinearLayout statCard = column();
         statCard.setPadding(dp(20), dp(14), dp(20), dp(13));
         statCard.setBackground(glassBg(statCard, 0, UiTokens.R_LG));
-        TextView statTitle = new FontWidgets.Label(activity, 3, UiTokens.FS_BODY, theme.text2, 1);
+        TextView statTitle = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_BODY, theme.text2, 1);
         statTitle.setText(R.string.diag_rec_compare_title);
         statCard.addView(statTitle);
         statCard.addView(bar, new LinearLayout.LayoutParams(-1, px(112f)));
@@ -785,8 +786,7 @@ final class DiagnosticPanel {
         addRow(card, true, theme.green, Icons.REFRESH, s(R.string.diag_p_clear_fb), s(R.string.diag_p_clear_fb_sub), s(R.string.diag_row_run),
                 () -> runRemote("panel_clear_fallback", "status.json", obj -> { showActionToast(obj); requestStatusRefresh(null); }));
         addListCard(card);
-        final TextView note = new TextView(activity);
-        UiTokens.applyText(activity, note, UiTokens.FS_CAPTION, theme.text2, 0);
+        final TextView note = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_CAPTION, theme.text2, 0);
         note.setPadding(dp(10), dp(12), dp(10), dp(4));
         note.setLineSpacing(dp(2), 1.12f);
         content.addView(note, new LinearLayout.LayoutParams(-1, -2));
@@ -1489,7 +1489,7 @@ final class DiagnosticPanel {
         LinearLayout card = column();
         card.setPadding(dp(UiTokens.SP4), dp(UiTokens.SP3), dp(UiTokens.SP4), dp(UiTokens.SP3));
         card.setBackground(glassBg(card, 0, UiTokens.R_LG));
-        TextView title = new FontWidgets.Label(activity, 3, UiTokens.FS_TITLE, theme.text, 2);
+        TextView title = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_TITLE, theme.text, 2);
         title.setText(titleRes);
         title.setPadding(0, dp(2), dp(DesignTokens.XS), dp(UiTokens.SP2));
         card.addView(title, new LinearLayout.LayoutParams(-1, -2));
@@ -1504,9 +1504,9 @@ final class DiagnosticPanel {
         IconTile icon = new IconTile(activity, color, glyph, px(44f));
         hero.addView(icon, new LinearLayout.LayoutParams(px(44f), px(44f)));
         LinearLayout t = column();
-        TextView tt = new FontWidgets.Label(activity, 3, UiTokens.FS_HEADLINE, theme.text, 2);
+        TextView tt = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_HEADLINE, theme.text, 2);
         tt.setText(titleRes);
-        TextView st = new FontWidgets.Label(activity, 3, UiTokens.FS_BODY, theme.text2, 0);
+        TextView st = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_BODY, theme.text2, 0);
         st.setText(descRes);
         t.addView(tt);
         t.addView(st);
@@ -1519,7 +1519,7 @@ final class DiagnosticPanel {
     }
 
     private Button closeButton() {
-        FontWidgets.Btn b = new FontWidgets.Btn(activity, 3, UiTokens.FS_BODY, theme.accent, 1);
+        FontWidgets.Btn b = new FontWidgets.Btn(activity, DIAG_FONT_LEVEL, UiTokens.FS_BODY, theme.accent, 1);
         b.setText(R.string.diag_close);
         b.setAllCaps(false);
         b.setMinHeight(UiTokens.canvasDp(activity, 26f));
@@ -2044,8 +2044,7 @@ final class DiagnosticPanel {
     }
 
     private TextView createRowView() {
-        TextView row = new TextView(activity);
-        UiTokens.applyText(activity, row, UiTokens.FS_BODY, theme.text, 0);
+        TextView row = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_BODY, theme.text, 0);
         row.setTextColor(stateTextColors());
         row.setPadding(dp(DesignTokens.MD), dp(DesignTokens.SM), dp(DesignTokens.MD), dp(DesignTokens.SM));
         row.setFocusable(true); row.setClickable(true);
@@ -2157,7 +2156,7 @@ final class DiagnosticPanel {
         float canvasSize = size >= 26 ? UiTokens.FS_HEADLINE : (size >= 21 ? UiTokens.FS_TITLE
                 : (size >= 17 ? UiTokens.FS_BODY : UiTokens.FS_CAPTION));
         int weight = canvasSize >= UiTokens.FS_HEADLINE ? 2 : 0;
-        FontWidgets.Label v = new FontWidgets.Label(activity, 3, canvasSize, color, weight);
+        FontWidgets.Label v = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, canvasSize, color, weight);
         v.setText(text);
         v.setPadding(dp(DesignTokens.XS), dp(DesignTokens.SM), dp(DesignTokens.XS), dp(DesignTokens.SM)); return v;
     }
@@ -2244,7 +2243,7 @@ final class DiagnosticPanel {
     private Button button(int text, View.OnClickListener listener) { return buttonText(activity.getString(text), listener); }
 
     private Button buttonText(String text, View.OnClickListener listener) {
-        Button b = new FontWidgets.Btn(activity, 3, UiTokens.FS_BODY, theme.text, 1);
+        Button b = new FontWidgets.Btn(activity, DIAG_FONT_LEVEL, UiTokens.FS_BODY, theme.text, 1);
         b.setTextColor(stateTextColors());
         b.setText(text);
         b.setAllCaps(false); b.setMinHeight(UiTokens.canvasDp(activity, 28f)); b.setFocusable(true); b.setClickable(true);

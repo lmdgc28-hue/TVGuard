@@ -27,6 +27,8 @@ final class Palette {
     String uiStyle = Themes.IOS18;
     int glassDensity = 65;
     int glassHighlight = 70;
+    /** 主页背景壁纸实时模糊百分比：0% = 清晰壁纸原图，100% = 重度模糊（仅影响背景壁纸，不影响玻璃卡片磨砂浓度）。 */
+    int wallpaperBlur = 20;
 
     int bg, card, card2, segTrack, segSel, sep, label, label2, label3;
     int accent, green, orange, red, purple, pink, teal, indigo, yellow;
@@ -43,8 +45,17 @@ final class Palette {
 
     android.content.Context appContext = null;
 
-    private static final int BW = 640, BH = 360;
+    private static final int BW = 640, BH = 360, FW = 1280, FH = 720;
     private final Bitmap glassBg = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
+    private final Bitmap wallSharp = Bitmap.createBitmap(FW, FH, Bitmap.Config.ARGB_8888);
+    private final Bitmap wallSharpPrev = Bitmap.createBitmap(FW, FH, Bitmap.Config.ARGB_8888);
+    private final Canvas wallSharpPrevCanvas = new Canvas(wallSharpPrev);
+    private final Bitmap[] bgBlurLv = {
+            Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888),
+            Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888),
+            Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888)
+    };
+    private final Paint bgLayerPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Bitmap glassBgPrev = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
     private final Canvas glassBgPrevCanvas = new Canvas(glassBgPrev);
     final Bitmap glassBgBlur = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
@@ -261,36 +272,53 @@ final class Palette {
         if (glassBgKey.length() > 0) {
             // Snapshot current wallpaper for smooth cross-dissolve into the new one
             glassBgPrevCanvas.drawBitmap(glassBg, 0f, 0f, null);
+            wallSharpPrevCanvas.drawBitmap(wallSharp, 0f, 0f, null);
             wpFade = 0f;
         }
         glassBgKey = key;
         Canvas bc = new Canvas(glassBg);
+        Canvas sc = new Canvas(wallSharp);
 
+        Bitmap next = null;
         if ((Wallpapers.isOfficial(wpId) || Wallpapers.isCustom(wpId)) && appContext != null) {
-            Bitmap next = Wallpapers.decodeAssetSampled(appContext, wpId, BW, BH);
-            if (next != null) {
-                Wallpapers.drawCenterCrop(bc, next, 0f, 0f, (float) BW, (float) BH);
-                next.recycle();
-            } else {
-                drawProceduralInto(bc, wpId);
-            }
+            // 清晰壁纸底图用 1280×720 采样解码：0% 模糊时在 4K 电视上也保留原图细节
+            next = Wallpapers.decodeAssetSampled(appContext, wpId, FW, FH);
+        }
+        if (next != null) {
+            Wallpapers.drawCenterCrop(sc, next, 0f, 0f, (float) FW, (float) FH);
+            Wallpapers.drawCenterCrop(bc, next, 0f, 0f, (float) BW, (float) BH);
+            next.recycle();
         } else {
-            drawProceduralInto(bc, wpId);
+            drawProceduralInto(bc, wpId, BW, BH);
+            drawProceduralInto(sc, wpId, FW, FH);
         }
 
-        // 2-pass velvety box blur on compact 640x360 buffer (~4x faster than v5.7 3-pass 960x540)
+        // 玻璃卡片用的模糊采样底（带轻微提亮/压暗），保持原有磨砂材质不变
         blurInto(glassBg, glassBgBlur, 15);
         blurInto(glassBgBlur, glassBgBlur, 15);
         int lift = light ? 0x38FFFFFF : 0x18000000;
         blurShaderPaintLift(glassBgBlur, lift);
+
+        // 背景壁纸专用三级模糊金字塔（不带卡片 tint，仅换壁纸时预算一次；滑条拖动时只做 alpha 合成，零模糊重算）
+        Canvas c0 = new Canvas(bgBlurLv[0]);
+        c0.drawBitmap(glassBg, 0f, 0f, null);
+        blurInto(bgBlurLv[0], bgBlurLv[0], 3);
+        Canvas c1 = new Canvas(bgBlurLv[1]);
+        c1.drawBitmap(glassBg, 0f, 0f, null);
+        blurInto(bgBlurLv[1], bgBlurLv[1], 8);
+        blurInto(bgBlurLv[1], bgBlurLv[1], 8);
+        Canvas c2 = new Canvas(bgBlurLv[2]);
+        c2.drawBitmap(bgBlurLv[1], 0f, 0f, null);
+        blurInto(bgBlurLv[2], bgBlurLv[2], 16);
+        blurInto(bgBlurLv[2], bgBlurLv[2], 12);
     }
 
-    private void drawProceduralInto(Canvas bc, String wpId) {
+    private void drawProceduralInto(Canvas bc, String wpId, int w, int h) {
         int[] stops = Themes.wpGradient(wpId, light);
         int[] orbs = Themes.wpOrbs(wpId, light);
-        bgPaint.setShader(new LinearGradient(0, 0, BW, BH, stops, new float[]{0f, 0.36f, 0.7f, 1f}, Shader.TileMode.CLAMP));
-        bc.drawRect(0f, 0f, BW, BH, bgPaint);
-        float sx = BW / 640f, sy = BH / 360f;
+        bgPaint.setShader(new LinearGradient(0, 0, w, h, stops, new float[]{0f, 0.36f, 0.7f, 1f}, Shader.TileMode.CLAMP));
+        bc.drawRect(0f, 0f, w, h, bgPaint);
+        float sx = w / 640f, sy = h / 360f;
         float[] gx = {110f, 520f, 320f, 560f, 40f, 250f};
         float[] gy = {45f, 75f, 310f, 285f, 220f, 160f};
         float[] gr = {250f, 270f, 250f, 230f, 210f, 220f};
@@ -373,15 +401,66 @@ final class Palette {
     }
 
     void drawBackground(Canvas c, float driftX, float driftY) {
-        // Calm pre-blurred wallpaper wash (Apple Home/Settings backdrop feel) instead of busy sharp shapes behind text
-        if (glass && !glassBgBlur.isRecycled()) {
-            float m = 18f;
-            rf.set(-m + driftX, -m + driftY, 1280f + m + driftX, 720f + m + driftY);
-            applyBgFilter();
-            c.drawBitmap(glassBgBlur, null, rf, bgBlurPaint);
-        } else {
-            c.drawColor(bg);
+        drawWallpaperBackdrop(c, wallpaperBlur, driftX, driftY);
+    }
+
+    /**
+     * 主页/壁纸背景绘制：先铺清晰壁纸原图（iOS 18、iOS 27 与自定义壁纸一视同仁），再按 blurPct 叠加三级预计算模糊层，
+     * 0% 完全清晰、100% 重度模糊；仅加极轻 veil 保证文字可读，不再用浓白/浓黑蒙层把壁纸盖成一片模糊色块。
+     */
+    void drawWallpaperBackdrop(Canvas c, float blurPct, float driftX, float driftY) {
+        float m = 18f;
+        rf.set(-m + driftX, -m + driftY, 1280f + m + driftX, 720f + m + driftY);
+        bgLayerPaint.setAlpha(255);
+        bgLayerPaint.setColorFilter(null);
+        c.drawBitmap(wallSharp, null, rf, bgLayerPaint);
+        if (wpFade < 1f && !wallSharpPrev.isRecycled()) {
+            float inv = 1f - wpFade;
+            bgLayerPaint.setAlpha((int) (inv * inv * inv * 255f));
+            c.drawBitmap(wallSharpPrev, null, rf, bgLayerPaint);
+            bgLayerPaint.setAlpha(255);
         }
+        float b = Math.max(0f, Math.min(100f, blurPct)) / 100f;
+        if (b > 0.001f) {
+            drawBlurStage(c, bgBlurLv[0], rf, Math.min(1f, b / 0.30f));
+            if (b > 0.30f) drawBlurStage(c, bgBlurLv[1], rf, Math.min(1f, (b - 0.30f) / 0.35f));
+            if (b > 0.65f) drawBlurStage(c, bgBlurLv[2], rf, Math.min(1f, (b - 0.65f) / 0.35f));
+        }
+        int veilA = Math.round(((light ? 0.04f : 0.07f) + b * (light ? 0.18f : 0.20f)) * 255f);
+        tintPaint.setShader(null);
+        tintPaint.setColor(((veilA & 255) << 24) | (light ? 0xF8F8FC : 0x101420));
+        c.drawRect(0f, 0f, 1280f, 720f, tintPaint);
+    }
+
+    /** 编辑器样片底：把当前壁纸（含指定模糊度）按 center-crop 铺满给定圆角区域，模拟卡片直接叠在真实壁纸背景上。 */
+    void drawWallpaperSampleStage(Canvas c, float l, float t, float r, float b, float blurPct) {
+        Path p = clipPath;
+        p.reset();
+        p.addRoundRect(l, t, r, b, UiTokens.R_LG, UiTokens.R_LG, Path.Direction.CW);
+        int sc = c.save();
+        c.clipPath(p);
+        android.graphics.RectF dst = new android.graphics.RectF(l, t, r, b);
+        bgLayerPaint.setColorFilter(null);
+        bgLayerPaint.setAlpha(255);
+        Wallpapers.drawCenterCrop(c, wallSharp, l, t, r, b);
+        float bf = Math.max(0f, Math.min(100f, blurPct)) / 100f;
+        if (bf > 0.001f) {
+            drawBlurStage(c, bgBlurLv[0], dst, Math.min(1f, bf / 0.30f));
+            if (bf > 0.30f) drawBlurStage(c, bgBlurLv[1], dst, Math.min(1f, (bf - 0.30f) / 0.35f));
+            if (bf > 0.65f) drawBlurStage(c, bgBlurLv[2], dst, Math.min(1f, (bf - 0.65f) / 0.35f));
+        }
+        int veilA = Math.round(((light ? 0.04f : 0.07f) + bf * (light ? 0.18f : 0.20f)) * 255f);
+        tintPaint.setShader(null);
+        tintPaint.setColor(((veilA & 255) << 24) | (light ? 0xF8F8FC : 0x101420));
+        c.drawRect(l, t, r, b, tintPaint);
+        c.restoreToCount(sc);
+    }
+
+    private void drawBlurStage(Canvas c, Bitmap bm, android.graphics.RectF dst, float alpha) {
+        if (alpha <= 0.002f || bm == null || bm.isRecycled()) return;
+        bgLayerPaint.setAlpha(Math.round(alpha * 255f));
+        c.drawBitmap(bm, null, dst, bgLayerPaint);
+        bgLayerPaint.setAlpha(255);
     }
 
     void drawWallpaperVeil(Canvas c, float driftX, float driftY, int veilArgb) {

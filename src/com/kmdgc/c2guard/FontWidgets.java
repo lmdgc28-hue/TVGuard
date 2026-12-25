@@ -12,34 +12,36 @@ final class FontWidgets {
     private FontWidgets() {}
 
     static final class Label extends TextView {
-        int level = 3;
+        int level = 2;
         float canvasSize = UiTokens.FS_BODY;
+        int weight = 0;
 
         Label(Context c, int level, float canvasSize, int baseColor, int weight) {
             super(c);
-            this.level = level; this.canvasSize = canvasSize;
+            this.level = level; this.canvasSize = canvasSize; this.weight = weight;
             UiTokens.applyText(c, this, canvasSize, baseColor, weight);
         }
 
         @Override public void setText(CharSequence text, BufferType type) {
             boolean light = FontStyle.isLight(getContext());
-            super.setText(FontStyle.spannableFor(getContext(), text, level, canvasSize, light), type);
+            super.setText(FontStyle.spannableFor(getContext(), text, level, canvasSize, weight, light), type);
         }
     }
 
     static final class Btn extends Button {
-        int level = 3;
+        int level = 2;
         float canvasSize = UiTokens.FS_BODY;
+        int weight = 1;
 
         Btn(Context c, int level, float canvasSize, int color, int weight) {
             super(c);
-            this.level = level; this.canvasSize = canvasSize;
+            this.level = level; this.canvasSize = canvasSize; this.weight = weight;
             UiTokens.applyText(c, this, canvasSize, color, weight);
         }
 
         @Override public void setText(CharSequence text, BufferType type) {
             boolean light = FontStyle.isLight(getContext());
-            super.setText(FontStyle.spannableFor(getContext(), text, level, canvasSize, light), type);
+            super.setText(FontStyle.spannableFor(getContext(), text, level, canvasSize, weight, light), type);
         }
     }
 }

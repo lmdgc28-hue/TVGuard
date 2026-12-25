@@ -168,6 +168,9 @@ final class Params {
             appNum("glass_highlight", "玻璃边缘高光", "iOS 27 玻璃边缘亮边与顶部折射线强度",
                     "调节 iOS 27 玻璃边缘亮边与顶部高光线亮度。",
                     "%", 55, 0, 100, 5, 20),
+            appNum("wallpaper_blur", "背景模糊度", "主页壁纸的模糊程度（0% 为清晰原图）",
+                    "调节主页背景壁纸的实时模糊百分比：0% 显示官方 iOS 18/27 或自定义壁纸清晰原图，100% 为重度模糊。调整时全屏实时预览，OK 保存。与上方「玻璃浓度」（玻璃卡片磨砂遮挡）相互独立。",
+                    "%", 20, 0, 100, 5, 20),
             act("glass_wallpaper", "壁纸中心", "苹果官方原生壁纸、经典柔光与自定义壁纸"),
             act("custom_cards", "自定义主页卡片", "更换主页 4 张指标卡（后台占存、交换占用、CPU/GPU 温度等）"),
             act("upload_wallpaper", "局域网扫码传壁纸", "手机扫码直连电视上传照片做壁纸，无需电脑"),
@@ -275,6 +278,7 @@ final class Params {
             if (FeatureFlags.isKnown(p.key)) return FeatureFlags.get(prefs.appContext, p.key) ? 1 : 0;
             if ("glass_density".equals(p.key)) return prefs.glassDensity;
             if ("glass_highlight".equals(p.key)) return prefs.glassHighlight;
+            if ("wallpaper_blur".equals(p.key)) return prefs.wallpaperBlur;
             if ("app_sound".equals(p.key)) return prefs.soundOn ? 1 : 0;
         }
         long raw = st.num(p.stateKey, (long) p.defInt * p.scale);

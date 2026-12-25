@@ -15,6 +15,7 @@ final class AppSettings {
     String appearanceMode;    // light / dark / auto
     int glassDensity;         // 20..95 %
     int glassHighlight;       // 0..100 %
+    int wallpaperBlur;        // 0..100 % 背景壁纸模糊度（0% = 清晰原图）
     String glassWallpaper;    // aurora / sunrise / ocean / graphite
 
     String animSpeed;         // slow / medium / fast（慢 / 中 / 快）
@@ -39,6 +40,7 @@ final class AppSettings {
         }
         glassDensity = Math.max(20, Math.min(95, sp.getInt("glass_density", 72)));
         glassHighlight = Math.max(0, Math.min(100, sp.getInt("glass_highlight", 55)));
+        wallpaperBlur = Math.max(0, Math.min(100, sp.getInt("wallpaper_blur", 20)));
         glassWallpaper = sp.getString("glass_wallpaper", "o18_01"); // 默认官方原生壁纸 iPadOS 18 粉紫彩浪
 
         animSpeed = sp.getString("anim_speed", "medium");
@@ -94,6 +96,7 @@ final class AppSettings {
         sp.edit().putInt(key, val).apply();
         if ("glass_density".equals(key)) glassDensity = val;
         else if ("glass_highlight".equals(key)) glassHighlight = val;
+        else if ("wallpaper_blur".equals(key)) wallpaperBlur = Math.max(0, Math.min(100, val));
         else if ("trend_minutes".equals(key)) trendMinutes = val;
     }
 
@@ -101,6 +104,7 @@ final class AppSettings {
     void setIntPreview(String key, int val) {
         if ("glass_density".equals(key)) glassDensity = val;
         else if ("glass_highlight".equals(key)) glassHighlight = val;
+        else if ("wallpaper_blur".equals(key)) wallpaperBlur = Math.max(0, Math.min(100, val));
     }
 
     void setStringPreview(String key, String val) {
@@ -111,6 +115,7 @@ final class AppSettings {
     void reloadSavedGlass() {
         glassDensity = sp.getInt("glass_density", 72);
         glassHighlight = sp.getInt("glass_highlight", 55);
+        wallpaperBlur = Math.max(0, Math.min(100, sp.getInt("wallpaper_blur", 20)));
         glassWallpaper = sp.getString("glass_wallpaper", "o18_01"); // 默认官方原生壁纸 iPadOS 18 粉紫彩浪
     }
 }

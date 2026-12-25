@@ -262,6 +262,11 @@ final class FontStyle {
 
     /** 原生 TextView/Button：Spannable 叠加中英文独立字号、颜色、字体家族与斜体（skew）。 */
     static CharSequence spannableFor(Context ctx, CharSequence text, int level, float canvasSize, boolean light) {
+        return spannableFor(ctx, text, level, canvasSize, 0, light);
+    }
+
+    /** 与 CanvasKit.runPaint 完全一致的 FontStyle 覆盖逻辑：按传入 weight 选字重（0=SemiBold 正文，1/2=Bold 强调），不再硬编码 weight=1。 */
+    static CharSequence spannableFor(Context ctx, CharSequence text, int level, float canvasSize, int weight, boolean light) {
         if (text == null || text.length() == 0 || !hasOverride(ctx, level)) return text;
         String s = text.toString();
         SpannableString sp = new SpannableString(s);
@@ -287,10 +292,10 @@ final class FontStyle {
             Typeface runTf = null;
             float runSkew = 0f;
             if (cjk) {
-                if (!"default".equals(cjkStyle)) runTf = cjkTypeface(ctx, level, 1);
+                if (!"default".equals(cjkStyle)) runTf = cjkTypeface(ctx, level, weight);
                 runSkew = cjkSkewX(ctx, level);
             } else {
-                if (!"tv_sans".equals(latFont) || !"normal".equals(latStyle)) runTf = latinTypeface(ctx, level, 1);
+                if (!"tv_sans".equals(latFont) || !"normal".equals(latStyle)) runTf = latinTypeface(ctx, level, weight);
                 runSkew = 0f;
             }
             if (runTf != null || runSkew != 0f) {

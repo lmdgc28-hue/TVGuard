@@ -177,7 +177,7 @@ final class DashboardView extends View {
             forceFrame = true; wake();
         }
         @Override public void previewLocal(String key, String value) {
-            if ("glass_density".equals(key) || "glass_highlight".equals(key)) {
+            if ("glass_density".equals(key) || "glass_highlight".equals(key) || "wallpaper_blur".equals(key)) {
                 try { prefs.setIntPreview(key, Integer.parseInt(value)); } catch (Exception ignored) {}
             } else if ("glass_wallpaper".equals(key)) {
                 prefs.setStringPreview(key, value);
@@ -238,6 +238,7 @@ final class DashboardView extends View {
         String prevKey = lastAppliedPaletteKey;
         boolean lm = resolveLightMode();
         pal.configure(prefs.uiStyle, lm, prefs.glassDensity, prefs.glassHighlight);
+        pal.wallpaperBlur = prefs.wallpaperBlur;
         String key = prefs.uiStyle + "_" + lm;
         boolean appearanceChanged = prevKey.length() > 0 && !key.equals(prevKey);
         lastAppliedPaletteKey = key;

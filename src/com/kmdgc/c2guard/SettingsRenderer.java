@@ -52,15 +52,23 @@ final class SettingsRenderer {
 
         // 按菜单层级应用中英文自定义：设置分类/壁纸中心为二级，参数编辑/白名单/报告等为三级
         k.fontLevel = (s.page == SettingsState.PAGE_SETTINGS || s.page == SettingsState.PAGE_WALL || s.page == SettingsState.PAGE_CARDS) ? 2 : 3;
-        // 二三级菜单统一铺上级页面的磨砂玻璃模糊快照，透过半透明玻璃分组卡可见柔焦色彩
-        if (s.page != SettingsState.PAGE_MAIN && frostedParent != null) {
+        boolean bgBlurEdit = s.page == SettingsState.PAGE_EDIT && s.editParam != null && "wallpaper_blur".equals(s.editParam.key);
+        if (bgBlurEdit) {
+            // 「背景模糊度」滑块编辑页：整页背景直接用当前滑块值的实时壁纸（不再铺上级磨砂截图），拖到哪看到哪
+            float bv = s.editValAnim > -900f ? s.editValAnim : s.editIntVal;
+            pal.drawWallpaperBackdrop(c, bv, 0f, 0f);
+        } else if (s.page == SettingsState.PAGE_WALL) {
+            // 壁纸中心直接铺当前选中的壁纸（含所选模糊度），选壁纸所见即所得，不再只显示上级模糊截图
+            pal.drawWallpaperBackdrop(c, pal.wallpaperBlur, 0f, 0f);
+            k.p.setShader(null); k.p.setStyle(Paint.Style.FILL); k.p.setAlpha(255);
+            k.p.setColor(pal.light ? 0x30FFFFFF : 0x3C000000);
+            c.drawRect(0f, 0f, 1280f, 720f, k.p);
+        } else if (s.page != SettingsState.PAGE_MAIN && frostedParent != null) {
+            // 二三级菜单铺上级页面的磨砂玻璃模糊快照
             k.p.setShader(null); k.p.setStyle(Paint.Style.FILL); k.p.setAlpha(255);
             c.drawBitmap(frostedParent, null, fullRect(), bmpPaint);
             k.p.setColor(pal.glass ? (pal.light ? 0x3EF8F2E9 : 0x48141821) : (pal.light ? 0xB8F2F2F7 : 0xB8141821));
             c.drawRect(0f, 0f, 1280f, 720f, k.p);
-        } else if (s.page == SettingsState.PAGE_WALL) {
-            if (pal.glass) pal.drawWallpaperVeil(c, 0f, 0f, pal.light ? 0x38FFFFFF : 0x52000000);
-            else c.drawColor(pal.groupBg);
         } else if (pal.glass) {
             pal.drawBackground(c, 0f, 0f);
         } else {
@@ -449,9 +457,16 @@ final class SettingsRenderer {
                                String catName, boolean glassParam, boolean liveWallpaperBg) {
         Params.Spec p = s.editParam;
         if (p == null) return;
+        boolean wallpaperBlurParam = "wallpaper_blur".equals(p.key);
         float groupTop;
         int textPrimary = pal.label;
-        if (pal.glass && !glassParam) {
+        if (wallpaperBlurParam) {
+            drawGroupCard(k, c, pal, CL, 88f, CR, 204f, 30f);
+            k.txtBoxL(c, p.title, CL + 26f, 124f, CW - 52f, UiTokens.FS_TITLE, pal.label, 2);
+            k.txtBoxL(c, "0% 显示壁纸清晰原图，数值越大越模糊；本页全屏背景即实时预览", CL + 26f, 156f, CW - 52f, UiTokens.FS_BODY, pal.label2, 0);
+            k.txtBoxL(c, "当前值 " + s.editIntVal + "%，推荐 " + p.defInt + "%", CL + 26f, 184f, CW - 52f, UiTokens.FS_CAPTION, pal.label2, 0);
+            groupTop = 224f;
+        } else if (pal.glass && !glassParam) {
             drawHero(k, c, pal, 92f, 204f, pal.accent, paramGlyph(p, s.setCat), p.title, p.sub);
             groupTop = 224f;
         } else if (pal.glass && glassParam) {
@@ -501,7 +516,35 @@ final class SettingsRenderer {
         k.txtBoxL(c, "最小 " + p.min + (p.unit.length() > 0 ? " " + p.unit : ""), tl - 4f, ty + 32f, 260f, UiTokens.FS_CAPTION, valCol(pal), 0);
         k.txtBoxR(c, "最大 " + p.max + (p.unit.length() > 0 ? " " + p.unit : ""), tr + 4f, ty + 32f, 260f, UiTokens.FS_CAPTION, valCol(pal), 0);
 
-        if (glassParam) {
+        if (wallpaperBlurParam) {
+            int bVal = s.editIntVal;
+            float sy = ty + 54f, sh = 166f;
+            pal.drawWallpaperSampleStage(c, innerL - 14f, sy - 12f, innerR + 14f, sy + sh + 10f, animVal);
+            float gap = 22f, cw = (innerW - gap * 2f) / 3f;
+            for (int ci = 0; ci < 3; ci++) {
+                float x0 = innerL + ci * (cw + gap), x1 = x0 + cw;
+                if (pal.glass) {
+                    pal.drawGlassSurface(c, x0, sy, x1, sy + sh, UiTokens.R_LG, 1f);
+                } else {
+                    k.round(c, x0, sy, x1, sy + sh, 18f, pal.card);
+                    k.strokeRound(c, x0, sy, x1, sy + sh, 18f, pal.cardStroke, 1f);
+                }
+                String label = ci == 0 ? "可用内存" : (ci == 1 ? "交换占用" : "守护状态");
+                String big = ci == 0 ? "1.24" : (ci == 1 ? "36" : "流畅");
+                String unit = ci == 0 ? " GiB" : (ci == 1 ? " MiB" : " 守护中");
+                k.txtBoxL(c, label, x0 + 20f, sy + 38f, cw - 40f, UiTokens.FS_BODY, pal.label2, 0);
+                k.txtBoxL(c, big, x0 + 20f, sy + 104f, cw - 40f, UiTokens.FS_METRIC, pal.label, 2);
+                if (ci < 2) {
+                    float bw = k.measure(big, UiTokens.FS_METRIC, 2);
+                    k.txtBoxL(c, unit, x0 + 20f + bw + 6f, sy + 104f, cw - bw - 46f, UiTokens.FS_METRIC_UNIT, pal.label2, 0);
+                } else {
+                    k.txtBoxL(c, unit, x0 + 20f, sy + 134f, cw - 40f, UiTokens.FS_CAPTION, pal.green, 0);
+                }
+                k.round(c, x0 + 20f, sy + sh - 20f, x0 + cw * (ci == 0 ? 0.66f : (ci == 1 ? 0.4f : 0.85f)), sy + sh - 14f, 3f, pal.accent);
+            }
+            k.txtBoxL(c, "实时预览：模拟卡片与整页壁纸背景同步显示（原图 0% → 当前 " + bVal + "%）", innerL, 634f, innerW - 220f, UiTokens.FS_CAPTION, pal.label2, 0);
+            k.txtBoxR(c, "背景模糊 " + bVal + "%", innerR, 634f, 220f, UiTokens.FS_BODY, pal.accent, 1);
+        } else if (glassParam) {
             int dVal = "glass_density".equals(p.key) ? s.editIntVal : prefs.glassDensity;
             int hVal = "glass_highlight".equals(p.key) ? s.editIntVal : prefs.glassHighlight;
             float sx = innerL, sw = innerW, sy = ty + 54f, sh = 156f;
