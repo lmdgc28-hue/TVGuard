@@ -33,18 +33,18 @@ final class AppSettings {
     void load() {
         uiStyle = sp.getString("ui_style", Themes.IOS27);
         if (!Themes.IOS18.equals(uiStyle) && !Themes.IOS27.equals(uiStyle)) uiStyle = Themes.IOS27;
-        appearanceMode = sp.getString("appearance_mode", "auto");
+        appearanceMode = sp.getString("appearance_mode", "light");
         if (!"light".equals(appearanceMode) && !"dark".equals(appearanceMode) && !"auto".equals(appearanceMode)) {
             appearanceMode = "auto";
         }
         glassDensity = Math.max(20, Math.min(95, sp.getInt("glass_density", 72)));
         glassHighlight = Math.max(0, Math.min(100, sp.getInt("glass_highlight", 55)));
-        glassWallpaper = sp.getString("glass_wallpaper", Themes.WP_IDS[0]);
+        glassWallpaper = sp.getString("glass_wallpaper", "o18_01"); // 默认官方原生壁纸 iPadOS 18 粉紫彩浪
 
         animSpeed = sp.getString("anim_speed", "medium");
         if (!"slow".equals(animSpeed) && !"medium".equals(animSpeed) && !"fast".equals(animSpeed)) animSpeed = "medium";
-        animLevel = sp.getString("anim_level", "full");
-        if (!"basic".equals(animLevel) && !"standard".equals(animLevel) && !"full".equals(animLevel)) animLevel = "full";
+        animLevel = sp.getString("anim_level", "standard");
+        if (!"basic".equals(animLevel) && !"standard".equals(animLevel) && !"full".equals(animLevel)) animLevel = "standard";
 
         soundOn = sp.getBoolean("app_sound", true);
         framePref = sp.getString("frame_pref", "auto");
@@ -111,6 +111,6 @@ final class AppSettings {
     void reloadSavedGlass() {
         glassDensity = sp.getInt("glass_density", 72);
         glassHighlight = sp.getInt("glass_highlight", 55);
-        glassWallpaper = sp.getString("glass_wallpaper", Themes.WP_IDS[0]);
+        glassWallpaper = sp.getString("glass_wallpaper", "o18_01"); // 默认官方原生壁纸 iPadOS 18 粉紫彩浪
     }
 }

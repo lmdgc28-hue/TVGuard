@@ -4,13 +4,13 @@ import android.graphics.Bitmap;
 
 /**
  * 背景磨砂玻璃模糊引擎（纯 Java 精确前缀和盒式模糊，多趟逼近高斯）。
- * - 低分辨率采样（480×270）+ 3 趟半径 9 的盒式模糊 ≈ 4K 物理像素下约 75px 高斯模糊半径，丝绒磨砂质感。
+ * - 低分辨率采样（320×180，较 480×270 减少 56% 像素与内存）+ 3 趟半径 6 盒式模糊 ≈ 4K 下约 70px 模糊半径。
  * - 只在浮层打开瞬间（或壁纸/主题切换时）计算一次，绘制帧仅 drawBitmap，无逐帧 CPU 模糊、零热开销。
  * - 不依赖 RenderScript / RenderEffect / 跨窗口 blurBehind（电视 ROM 常关闭跨窗口模糊），全设备稳定生效。
  */
 final class BackdropBlur {
-    static final int W = 480, H = 270;
-    private static final int RADIUS = 9, PASSES = 3;
+    static final int W = 320, H = 180;
+    private static final int RADIUS = 6, PASSES = 3;
 
     private static final int[] a = new int[W * H];
     private static final int[] b = new int[W * H];

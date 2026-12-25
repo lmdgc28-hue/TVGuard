@@ -43,7 +43,7 @@
     <string name="diag_intro_body3">先查看只读概览，之后可自行探索其他设置。</string>
     <string name="diag_next">下一步</string>
     <string name="diag_skip">跳过引导</string>
-    <string name="diag_start">先查看概览</string>
+    <string name="diag_start">Get started</string>
     <string name="diag_saved">诊断包已保存</string>
     <string name="diag_save_failed">保存失败，请选择其他位置重试</string>
     <string name="diag_clear_done">崩溃记录已清除</string>
@@ -311,4 +311,5 @@
     <string name="diag_usage_enable">开启应用使用统计（仅本机显示）</string>
     <string name="diag_usage_disable">关闭应用使用统计</string>
     <string name="diag_search_hint">输入参数名称</string>
+    <string name="diag_intro_safe_note">No background app is stopped without Shizuku; whitelist and foreground apps are always protected.</string>
 </resources>

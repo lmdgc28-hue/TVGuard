@@ -14,7 +14,6 @@ import android.os.Looper;
 public class GuardApplication extends Application {
     @Override public void onCreate() {
         super.onCreate();
-        try { UiTokens.initTypefaces(this); } catch (Throwable ignored) { }
         try { CrashJournal.install(this); } catch (RuntimeException ignored) { }
         if (!isMainProcess()) return;
         try { GuardWatchdog.start(this); } catch (Throwable ignored) {}

@@ -721,7 +721,7 @@ final class DiagnosticPanel {
             if (s.optInt("simulatedL3Sec") > 0) sb.append('\n').append(activity.getString(R.string.diag_sim_active_fmt, s.optInt("simulatedL3Sec")));
             if (s.optBoolean("readOnly")) sb.append('\n').append(activity.getString(R.string.diag_read_only_on_hint));
             statusBox.setText(sb.toString());
-            statusBox.setTextColor(s.optBoolean("readOnly") || s.optString("level").startsWith("L3") ? theme.orange : theme.green);
+            statusBox.setTextColor(s.optBoolean("readOnly") || s.optString("level").startsWith("L3") ? theme.orange : theme.text);
         }
         if (capsBox != null) {
             capsBox.setText(activity.getString(R.string.diag_level_caps_fmt, s.optString("level"), s.optInt("uid"),
@@ -1304,17 +1304,17 @@ final class DiagnosticPanel {
     }
 
     private void renderIntro() {
-        int[] titles = { R.string.diag_intro_title1, R.string.diag_intro_title2, R.string.diag_intro_title3 };
-        int[] bodies = { R.string.diag_intro_body1, R.string.diag_intro_body2, R.string.diag_intro_body3 };
-        content.addView(label(activity.getString(R.string.diag_step, step), DesignTokens.SMALL_SP, theme.text2));
-        content.addView(label(titles[step - 1], DesignTokens.TITLE_SP, theme.text));
-        content.addView(label(bodies[step - 1], DesignTokens.BODY_SP, theme.text2));
-        Button next = button(step == 3 ? R.string.diag_start : R.string.diag_next, v -> {
-            if (step < 3) { step++; renderPage(); postFocusContentFirst(); } else go(OVERVIEW);
-        });
-        content.addView(next);
-        next.post(next::requestFocus);
-        content.addView(button(R.string.diag_skip, v -> closePanel()));
+        // 精简门槛：原 3 步引导（到主页需 4 次确认）改为单页欢迎，一次「立即体验」直达主界面
+        TextView t = label(R.string.diag_intro_title1, DesignTokens.TITLE_SP, theme.text);
+        t.setTypeface(UiTokens.typeface(2));
+        content.addView(t);
+        content.addView(label(R.string.diag_intro_body1, DesignTokens.BODY_SP, theme.text));
+        content.addView(label(R.string.diag_intro_safe_note, DesignTokens.SMALL_SP, theme.text2));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(260), -2);
+        blp.setMargins(0, dp(UiTokens.SP4), 0, dp(UiTokens.SP2));
+        Button goHome = button(R.string.diag_start, v -> closePanel());
+        content.addView(goHome, blp);
+        goHome.post(goHome::requestFocus);
     }
 
     // ---------------- SETTINGS (grouped collapsible flags + local prefs + search) ----------------

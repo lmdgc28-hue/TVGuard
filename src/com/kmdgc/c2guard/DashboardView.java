@@ -274,6 +274,9 @@ final class DashboardView extends View {
     }
 
     /** 主页底部 4 个横向功能入口卡的主值（单值简洁表达，次级解释收进目标页内）。 */
+    private volatile float cachedNetMs = -1f;
+    private volatile long lastNetMsReadAt = 0L;
+
     private String[] buildFeatureValues() {
         String[] v = new String[DashboardRenderer.FEATURE_COUNT];
         android.content.Context ctx = getContext();
@@ -283,13 +286,18 @@ final class DashboardView extends View {
         v[0] = lvl + "，Root " + (FeatureFlags.get(ctx, FeatureFlags.ROOT_ENABLED) ? "开" : "关");
         long cm = state.num("cleanable_mb", 0L), cp = state.num("cleanable_pkgs", 0L);
         v[1] = cm > 0L ? ("可清 " + cm + "M，" + cp + " 个应用") : "后台很干净";
-        float net = -1f;
-        try {
-            java.io.File dir = new java.io.File(ctx.getFilesDir(), "diagnostics");
-            KeyValueFile kv = new KeyValueFile(dir, "runtime_flags.properties");
-            String raw = kv.get("net_ms");
-            if (raw != null) net = Float.parseFloat(raw.trim());
-        } catch (Throwable ignored) {}
+        // 网络时延缓存值最多每 5s 读一次文件，避免每次 rebuildModel 都在 UI 主线程加跨进程文件锁读盘
+        float net = cachedNetMs;
+        if (System.currentTimeMillis() - lastNetMsReadAt > 5000L) {
+            lastNetMsReadAt = System.currentTimeMillis();
+            try {
+                java.io.File dir = new java.io.File(ctx.getFilesDir(), "diagnostics");
+                KeyValueFile kv = new KeyValueFile(dir, "runtime_flags.properties");
+                String raw = kv.get("net_ms");
+                if (raw != null) net = Float.parseFloat(raw.trim());
+            } catch (Throwable ignored) {}
+            cachedNetMs = net;
+        }
         if (!(net > 0f)) net = (float) state.num("net_ms", -1L);
         v[2] = net > 0f ? ("网络 " + Math.round(net) + " ms") : "健康洞察";
         org.json.JSONObject st = readTileStatus(ctx);

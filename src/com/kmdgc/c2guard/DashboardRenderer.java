@@ -46,6 +46,15 @@ final class DashboardRenderer {
 
     private final String[] featValues = {"L1 完整，Root 开", "可清 0M，0 个", "网络 — ms", "记录与导出"};
 
+    // Reusable render buffers: zero heap allocation per frame during chart animation / focus moves
+    private final Path chartAPath = new Path(), chartDPath = new Path(), areaPath = new Path();
+    private final float[] rngABuf = new float[2], rngDBuf = new float[2];
+    private final android.graphics.Matrix areaMat = new android.graphics.Matrix();
+    private LinearGradient areaGrad1, areaGrad2;
+    private int areaKey1 = -1, areaKey2 = -1;
+    private static final String[] DETAIL_LABELS = {"承压提醒线", "交换警戒线", "紧急内存线", "引擎开销"};
+    private static final int[] DOCK_GLYPHS = {Icons.CLEAN, Icons.PAUSE, Icons.GAUGE, Icons.GEAR, Icons.PALETTE};
+
     void setFeatureData(String[] values) {
         if (values != null) for (int i = 0; i < FEATURE_COUNT && i < values.length; i++) {
             if (values[i] != null && !values[i].isEmpty()) featValues[i] = values[i];
@@ -213,14 +222,15 @@ final class DashboardRenderer {
             return;
         }
         float topA = PLOT_T + 3f, botA = PLOT_B - 2f;
-        float[] rngA = range(m.history, start, cnt, 0, 32768f), rngD = range(m.history, start, cnt, 1, 8192f);
+        float[] rngA = range(m.history, start, cnt, 0, 32768f, rngABuf);
+        float[] rngD = range(m.history, start, cnt, 1, 8192f, rngDBuf);
         float w = PLOT_R - PLOT_L;
-        Path chartA = new Path(), chartD = new Path();
+        Path chartA = chartAPath, chartD = chartDPath;
         buildSmooth(chartA, m.history, start, cnt, 0, PLOT_L, botA, w, botA - topA, rngA[0], rngA[1]);
         buildSmooth(chartD, m.history, start, cnt, 1, PLOT_L, botA, w, botA - topA, rngD[0], rngD[1]);
 
-        drawSeries(k, c, chartD, s.chartSwap, 36, PLOT_L, PLOT_R, PLOT_T, PLOT_B, 2.2f);
-        drawSeries(k, c, chartA, s.primary, 50, PLOT_L, PLOT_R, PLOT_T, PLOT_B, 2.6f);
+        drawSeries(k, c, chartD, s.chartSwap, 36, PLOT_L, PLOT_R, PLOT_T, PLOT_B, 2.2f, 2);
+        drawSeries(k, c, chartA, s.primary, 50, PLOT_L, PLOT_R, PLOT_T, PLOT_B, 2.6f, 1);
 
         float[] last = m.history.get(n - 1);
         float ya = botA - Colors.clamp01((last[0] - rngA[0]) / (rngA[1] - rngA[0])) * (botA - topA);
@@ -235,15 +245,21 @@ final class DashboardRenderer {
         k.txtBoxC(c, "正在积累趋势样本，巡检后自动绘制曲线", cx, cy + 14f, 480f, UiTokens.FS_BODY, s.textSecondary, 1);
     }
 
-    private void drawSeries(CanvasKit k, Canvas c, Path line, int color, int areaAlpha, float l, float r, float t, float b, float lineW) {
-        Path area = new Path();
+    private void drawSeries(CanvasKit k, Canvas c, Path line, int color, int areaAlpha, float l, float r, float t, float b, float lineW, int slot) {
+        Path area = areaPath;
+        area.reset();
         area.set(line);
         area.lineTo(r, b);
         area.lineTo(l, b);
         area.close();
         Paint p = k.p;
         p.setShader(null); p.setStyle(Paint.Style.FILL);
-        p.setShader(new LinearGradient(0f, t, 0f, b, Colors.withAlpha(color, areaAlpha), Colors.withAlpha(color, 0), Shader.TileMode.CLAMP));
+        LinearGradient grad = areaShader(slot, color, areaAlpha);
+        areaMat.reset();
+        areaMat.setScale(1f, b - t);
+        areaMat.postTranslate(0f, t);
+        grad.setLocalMatrix(areaMat);
+        p.setShader(grad);
         c.drawPath(area, p);
         p.setShader(null);
         p.setStyle(Paint.Style.STROKE);
@@ -259,16 +275,15 @@ final class DashboardRenderer {
     }
 
     private void drawDetail(CanvasKit k, Canvas c, ScreenModel m, Palette pal, UiTokens.Scheme s) {
-        String[] labels = {"承压提醒线", "交换警戒线", "紧急内存线", "引擎开销"};
-        int[] cols = {s.primary, s.chartSwap, s.warning, s.success};
         float step = (PLOT_R - PLOT_L) / 4f, pad = 14f;
         for (int i = 0; i < 4; i++) {
+            int col = i == 0 ? s.primary : (i == 1 ? s.chartSwap : (i == 2 ? s.warning : s.success));
             float l = PLOT_L + i * step, r = l + step - pad * 0.5f;
             if (i > 0) l += pad * 0.5f;
             float top = PLOT_T + 2f, bot = PLOT_B - 2f;
             k.round(c, l, top, r, bot, UiTokens.R_MD, pal.glass ? (pal.light ? 0x42FFFFFF : 0x2EFFFFFF) : s.elevated2);
-            k.circle(c, l + 18f, top + 19f, 3.4f, cols[i]);
-            k.txtBoxL(c, labels[i], l + 28f, top + 23f, (r - l) - 38f, UiTokens.FS_CAPTION, s.textSecondary, 0);
+            k.circle(c, l + 18f, top + 19f, 3.4f, col);
+            k.txtBoxL(c, DETAIL_LABELS[i], l + 28f, top + 23f, (r - l) - 38f, UiTokens.FS_CAPTION, s.textSecondary, 0);
             k.txtBoxL(c, m.diagBig[i], l + 18f, top + 52f, (r - l) - 32f, UiTokens.FS_TITLE, s.textPrimary, 2);
         }
     }
@@ -285,7 +300,23 @@ final class DashboardRenderer {
         return 80;
     }
 
-    private float[] range(java.util.List<float[]> hist, int start, int cnt, int series, float minSpan) {
+    private LinearGradient areaShader(int slot, int color, int alpha) {
+        int key = color ^ (alpha * 31);
+        if (slot == 1) {
+            if (areaGrad1 == null || areaKey1 != key) {
+                areaGrad1 = new LinearGradient(0f, 0f, 0f, 1f, Colors.withAlpha(color, alpha), Colors.withAlpha(color, 0), Shader.TileMode.CLAMP);
+                areaKey1 = key;
+            }
+            return areaGrad1;
+        }
+        if (areaGrad2 == null || areaKey2 != key) {
+            areaGrad2 = new LinearGradient(0f, 0f, 0f, 1f, Colors.withAlpha(color, alpha), Colors.withAlpha(color, 0), Shader.TileMode.CLAMP);
+            areaKey2 = key;
+        }
+        return areaGrad2;
+    }
+
+    private float[] range(java.util.List<float[]> hist, int start, int cnt, int series, float minSpan, float[] out) {
         float mn = Float.MAX_VALUE, mx = -Float.MAX_VALUE;
         for (int i = 0; i < cnt; i++) {
             float v = hist.get(start + i)[series];
@@ -295,7 +326,8 @@ final class DashboardRenderer {
         float span = Math.max(minSpan, mx - mn);
         float pad = span * 0.20f;
         float lo = Math.max(0f, mn - pad);
-        return new float[]{lo, lo + span + 2f * pad};
+        out[0] = lo; out[1] = lo + span + 2f * pad;
+        return out;
     }
 
     private void buildSmooth(Path path, java.util.List<float[]> hist, int start, int cnt, int series,
@@ -320,9 +352,7 @@ final class DashboardRenderer {
     // ---------------- 4 horizontal feature entry cards (aligned with metric columns) ----------------
     private void drawFeatureCards(CanvasKit k, Canvas c, Palette pal, UiTokens.Scheme s, boolean overlayOpen,
                                   int featFocus, float featFocusAnim, float[] featPressAnim) {
-        int[] iconBg = {Colors.withAlpha(s.primary, pal.light ? 26 : 54), Colors.withAlpha(s.success, pal.light ? 30 : 58),
-                Colors.withAlpha(s.warning, pal.light ? 34 : 64), Colors.withAlpha(pal.purple, pal.light ? 28 : 58)};
-        int[] iconFg = {s.primary, pal.light ? 0xFF1B7A3D : s.success, s.onWarningContainer, pal.purple};
+        // icon colors computed per index below (zero array allocation)
         for (int i = 0; i < FEATURE_COUNT; i++) {
             float x = FEAT_XS[i], t = FEAT_T, w = FEAT_W, h = FEAT_H;
             k.card(c, x, t, x + w, t + h, UiTokens.R_LG);
@@ -334,8 +364,15 @@ final class DashboardRenderer {
             }
 
             // 图标方块 + 标题（顶区），主值（底区）——只两行，视觉疏朗、远看清楚
-            k.round(c, x + 20f, t + 18f, x + 54f, t + 52f, UiTokens.R_SM, iconBg[i]);
-            Icons.glyph(k, c, FEAT_GLYPHS[i], x + 37f, t + 35f, 6.8f, iconFg[i]);
+            int ibg, ifg;
+            switch (i) {
+                case 0: ibg = Colors.withAlpha(s.primary, pal.light ? 26 : 54); ifg = s.primary; break;
+                case 1: ibg = Colors.withAlpha(s.success, pal.light ? 30 : 58); ifg = pal.light ? 0xFF1B7A3D : s.success; break;
+                case 2: ibg = Colors.withAlpha(s.warning, pal.light ? 34 : 64); ifg = s.onWarningContainer; break;
+                default: ibg = Colors.withAlpha(pal.purple, pal.light ? 28 : 58); ifg = pal.purple; break;
+            }
+            k.round(c, x + 20f, t + 18f, x + 54f, t + 52f, UiTokens.R_SM, ibg);
+            Icons.glyph(k, c, FEAT_GLYPHS[i], x + 37f, t + 35f, 6.8f, ifg);
             k.txtBoxL(c, FEAT_TITLES[i], x + 66f, t + 40f, w - 104f, UiTokens.FS_BODY, s.textPrimary, 1);
             k.chevronR(c, x + w - 24f, t + 35f, s.textTertiary);
 
@@ -367,7 +404,7 @@ final class DashboardRenderer {
             k.focusRing(c, bx, by, bx + bw, by + bh, UiTokens.R_LG, dAlpha);
         }
 
-        int[] glyphs = {Icons.CLEAN, m.paused ? Icons.PLAY : Icons.PAUSE, Icons.GAUGE, Icons.GEAR, Icons.PALETTE};
+        // glyphs from static table
         for (int i = 0; i < DOCK_COUNT; i++) {
             float cx = DOCK_FIRST_X + i * DOCK_SLOT;
             float prox = dAlpha * Colors.clamp01(1f - Math.abs(dockFocusX - cx) / (DOCK_SLOT * 0.5f));
@@ -375,7 +412,8 @@ final class DashboardRenderer {
                 k.circle(c, cx, DOCK_T + 33f, 18f, Colors.withAlpha(s.primary, (int) (pressAnim[i] * 26)));
             }
             int iconCol = Colors.blend(s.textSecondary, s.primary, prox);
-            Icons.glyph(k, c, glyphs[i], cx, DOCK_T + 32f, 9.4f, iconCol);
+            int glyph = (i == 1 && m.paused) ? Icons.PLAY : DOCK_GLYPHS[i];
+            Icons.glyph(k, c, glyph, cx, DOCK_T + 32f, 9.4f, iconCol);
             int labelCol = Colors.blend(s.textSecondary, s.textPrimary, prox);
             k.txtBoxC(c, m.btnLabel[i], cx, DOCK_T + 67f, DOCK_SLOT - 24f, UiTokens.FS_CAPTION, labelCol, 1);
         }

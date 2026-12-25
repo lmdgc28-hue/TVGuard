@@ -43,7 +43,7 @@
     <string name="diag_intro_body3">Start with the read-only overview and explore other settings later.</string>
     <string name="diag_next">Next</string>
     <string name="diag_skip">Skip introduction</string>
-    <string name="diag_start">View overview</string>
+    <string name="diag_start">Get started</string>
     <string name="diag_saved">Diagnostics saved</string>
     <string name="diag_save_failed">Could not save. Try another location.</string>
     <string name="diag_clear_done">Crash records cleared</string>
@@ -311,4 +311,5 @@ Verdict: %6$s</string>
     <string name="diag_usage_enable">Enable app usage (on-device only)</string>
     <string name="diag_usage_disable">Disable app usage</string>
     <string name="diag_search_hint">Type a setting name</string>
+    <string name="diag_intro_safe_note">No background app is stopped without Shizuku; whitelist and foreground apps are always protected.</string>
 </resources>

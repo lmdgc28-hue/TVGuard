@@ -84,6 +84,7 @@ final class Palette {
     private float rimStrokeW = 2f, keyStrokeW = 2.4f, bounceStrokeW = 1.8f;
 
     void configure(String style, boolean lightMode, int density, int highlight) {
+        if (appContext != null) UiTokens.initTypefaces(appContext);
         tfLight = UiTokens.typeface(0); tfRegular = UiTokens.typeface(0); tfMedium = UiTokens.typeface(1);
         tfSemi = UiTokens.typeface(4); tfBold = UiTokens.typeface(2);
         uiStyle = Themes.IOS27.equals(style) ? Themes.IOS27 : Themes.IOS18;
@@ -521,7 +522,8 @@ final class Palette {
         c.drawBitmap(sampleBg, null, rf, bmpPaint);
 
         float densT = (densityPct - 20f) / 75f;
-        float tintA = (light ? 0.13f : 0.18f) + densT * (light ? 0.75f : 0.66f);
+        // 预览浓度曲线与实际卡片 glassTintAlpha 保持一致，所见即所得
+        float tintA = glassTintAlpha(densT, light);
         int tintCol = (light ? 0x00FFFFFF : 0x001A1E2B) | (alphaByte(tintA) << 24);
         int heavyA = (int) (densT * 245f);
 

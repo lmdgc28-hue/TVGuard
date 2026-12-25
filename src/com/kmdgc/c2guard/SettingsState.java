@@ -1028,7 +1028,7 @@ final class SettingsState {
         if ("appearance_mode".equals(p.key)) return Params.choiceIndex(p, "auto");
         if ("theme_style".equals(p.key)) return Params.choiceIndex(p, "ios27");
         if ("anim_speed".equals(p.key)) return Params.choiceIndex(p, "medium");
-        if ("anim_level".equals(p.key)) return Params.choiceIndex(p, "full");
+        if ("anim_level".equals(p.key)) return Params.choiceIndex(p, "standard");
         if ("trend_window".equals(p.key)) return Params.choiceIndex(p, "80");
         return 0;
     }
