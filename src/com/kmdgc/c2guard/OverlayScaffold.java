@@ -102,7 +102,8 @@ final class OverlayScaffold {
         backdropView.setImageBitmap(backdropBitmap);
         windowRoot.addView(backdropView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         scrim = new View(activity);
-        scrim.setBackgroundColor(frostedVeilColor(scheme));
+        // 遮罩色调已烘焙进 backdrop 模糊图：scrim 只保留全屏触摸拦截，不再每帧叠一层全屏半透明纯色。
+        scrim.setBackground(null);
         scrim.setClickable(true);
         scrim.setFocusable(false);
         windowRoot.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -216,7 +217,9 @@ final class OverlayScaffold {
                 rc.restore();
             }
             rc.restore();
-            scrim.setBackgroundColor(frostedVeilColor(scheme));
+            // 把着色 veil 直接拌进 320×180 模糊采样源（线性模糊与叠加纯色可交换）：最终观感等价，
+            // 但每个动画帧少一次全屏半透明混合层，4K 屏 GPU 合成负担更小。
+            rc.drawColor(frostedVeilColor(scheme));
             final android.graphics.Bitmap rawRef = rawSnap;
             BLUR_EXEC.execute(() -> {
                 synchronized (this) {

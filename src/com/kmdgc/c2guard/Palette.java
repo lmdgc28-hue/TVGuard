@@ -2,6 +2,8 @@ package com.kmdgc.c2guard;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
@@ -65,6 +67,11 @@ final class Palette {
 
     private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    // 半透明 tint 直接通过 ColorMatrix 合进模糊底采样 Paint：少一次同面积 SRC_OVER 混合，4K 满载动画明显更轻
+    private final Paint bgBlurPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final ColorMatrix tintMatrix = new ColorMatrix();
+    private final ColorMatrix bgMatrix = new ColorMatrix();
+    private int tintFilterKey = -1, bgFilterKey = -1;
     private final Paint heavyPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint tintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -370,9 +377,8 @@ final class Palette {
         if (glass && !glassBgBlur.isRecycled()) {
             float m = 18f;
             rf.set(-m + driftX, -m + driftY, 1280f + m + driftX, 720f + m + driftY);
-            c.drawBitmap(glassBgBlur, null, rf, bmpPaint);
-            tintPaint.setColor(light ? 0x40F5F5FA : 0x38101820);
-            c.drawRect(0f, 0f, 1280f, 720f, tintPaint);
+            applyBgFilter();
+            c.drawBitmap(glassBgBlur, null, rf, bgBlurPaint);
         } else {
             c.drawColor(bg);
         }
@@ -423,6 +429,40 @@ final class Palette {
         if (bsh != null) bsh.setLocalMatrix(shaderMat);
     }
 
+    private void applyGlassTintFilter(float tintA) {
+        int aByte = alphaByte(tintA);
+        if (aByte < 0) aByte = 0; if (aByte > 255) aByte = 255;
+        int rgb = light ? 0xFFFFFF : 0x1A1E2B;
+        int key = (aByte << 1) | (light ? 1 : 0);
+        if (key == tintFilterKey) return;
+        tintFilterKey = key;
+        float a = aByte / 255f, inv = 1f - a;
+        float r = (rgb >>> 16) & 255, g = (rgb >>> 8) & 255, bl = rgb & 255;
+        tintMatrix.set(new float[]{
+                inv, 0f, 0f, 0f, a * r,
+                0f, inv, 0f, 0f, a * g,
+                0f, 0f, inv, 0f, a * bl,
+                0f, 0f, 0f, 1f, 0f
+        });
+        blurShaderPaint.setColorFilter(new ColorMatrixColorFilter(tintMatrix));
+    }
+
+    private void applyBgFilter() {
+        int key = light ? 1 : 0;
+        if (key == bgFilterKey) return;
+        bgFilterKey = key;
+        int tint = light ? 0x40F5F5FA : 0x38101820;
+        float a = ((tint >>> 24) & 255) / 255f, inv = 1f - a;
+        float r = (tint >>> 16) & 255, g = (tint >>> 8) & 255, bl = tint & 255;
+        bgMatrix.set(new float[]{
+                inv, 0f, 0f, 0f, a * r,
+                0f, inv, 0f, 0f, a * g,
+                0f, 0f, inv, 0f, a * bl,
+                0f, 0f, 0f, 1f, 0f
+        });
+        bgBlurPaint.setColorFilter(new ColorMatrixColorFilter(bgMatrix));
+    }
+
     void drawGlassSurface(Canvas c, float l, float t, float r, float b, float rad, float intensity) {
         if (!c.isHardwareAccelerated()) {
             // 软件快照 Canvas（切页过渡 / 模糊底快照）走极速 Blit 路径：避免 BitmapShader + 多层渐变在 CPU 逐像素光栅化
@@ -432,14 +472,11 @@ final class Palette {
         drawSoftShadow(c, l, t, r, b, rad);
 
         rf.set(l, t, r, b);
-        // Single pure Gaussian-frosted backdrop (no cross-blur ghosting) + density-controlled tint
+        // 单次绘制同时完成模糊底采样 + 浓度 tint（ColorMatrix 合批），省一层同面积圆角混合
+        float curDens = densAnim < 0f ? densTNorm : densAnim;
+        applyGlassTintFilter(glassTintAlpha(curDens, light));
         applyBlurShaderMatrix(blurShaderPaint, l, t, r, b);
         c.drawRoundRect(rf, rad, rad, blurShaderPaint);
-
-        float curDens = densAnim < 0f ? densTNorm : densAnim;
-        float tintA = glassTintAlpha(curDens, light);
-        tintPaint.setColor((light ? 0x00FFFFFF : 0x001A1E2B) | (alphaByte(tintA) << 24));
-        c.drawRoundRect(rf, rad, rad, tintPaint);
 
         // Single clean refractive rim + delicate top sheen (cuts ~6 translucent overdraw passes per card)
         if (glassHighlight > 0) {
@@ -458,16 +495,13 @@ final class Palette {
 
     void drawGlassSurfaceSnapshot(Canvas c, float l, float t, float r, float b, float rad) {
         rf.set(l, t, r, b);
+        float curDens = densAnim < 0f ? densTNorm : densAnim;
         if (glass && !glassBgBlur.isRecycled() && blurShaderPaint != null) {
-            // 必须走同一圆角形状采样模糊底：旧实现直接 drawBitmap(矩形) + 圆角 tint，导致卡片四角在圆角之外
-            // 漏出一块方形模糊底（用户截图里的"图框边边"/方角块），切页快照放大后格外明显。
+            // 必须走同一圆角形状采样模糊底（且 tint 合进同一 Paint，避免圆角外漏方角）
+            applyGlassTintFilter(glassTintAlpha(curDens, light));
             applyBlurShaderMatrix(blurShaderPaint, l, t, r, b);
             c.drawRoundRect(rf, rad, rad, blurShaderPaint);
         }
-        float curDens = densAnim < 0f ? densTNorm : densAnim;
-        float tintA = glassTintAlpha(curDens, light);
-        tintPaint.setColor((light ? 0x00FFFFFF : 0x001A1E2B) | (alphaByte(tintA) << 24));
-        c.drawRoundRect(rf, rad, rad, tintPaint);
         rimPaint.setStyle(Paint.Style.STROKE);
         rimPaint.setShader(null);
         rimPaint.setStrokeWidth(1.4f);
@@ -484,13 +518,10 @@ final class Palette {
         shadowPaint.setColor(light ? 0x12101018 : 0x22101018);
         c.drawCircle(cx, cy + r * 0.28f, r + 4f, shadowPaint);
 
+        float curDens = densAnim < 0f ? densTNorm : densAnim;
+        applyGlassTintFilter(glassTintAlpha(curDens, light) + 0.08f);
         applyBlurShaderMatrix(blurShaderPaint, cx - r, cy - r, cx + r, cy + r);
         c.drawCircle(cx, cy, r, blurShaderPaint);
-        float curDens = densAnim < 0f ? densTNorm : densAnim;
-
-        float tintA = glassTintAlpha(curDens, light) + 0.08f;
-        tintPaint.setColor((light ? 0x00FFFFFF : 0x001A1E2B) | (alphaByte(tintA) << 24));
-        c.drawCircle(cx, cy, r, tintPaint);
 
         setUnitRectShader(sheenPaint, sheenShader, cx - r, cy - r, cx + r, cy + r, unitMat);
         c.drawCircle(cx, cy, r, sheenPaint);

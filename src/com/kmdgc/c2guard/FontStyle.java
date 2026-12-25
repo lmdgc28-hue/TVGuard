@@ -51,6 +51,38 @@ final class FontStyle {
 
     private static final Map<String, String> previewMap = new HashMap<>();
     private static volatile int VERSION = 1;
+    // 全量 fs_* 偏好内存快照：Canvas 每帧几十次文字测量/绘制，不再反复走 SharedPreferences 跨进程读取
+    private static final Map<String, String> fsCache = new HashMap<>();
+    private static final boolean[] overrideCache = new boolean[4];
+    private static int fsCacheVersion = -1;
+    private static final String[] PART_NAMES = {"cjk_size", "lat_size", "cjk_color", "lat_color", "lat_font", "cjk_style", "lat_style"};
+    private static final String[] PART_DEFS = {"0", "0", "def", "def", "tv_sans", "default", "normal"};
+    private static final Map<String, String> fsDefaults = new HashMap<>();
+    static {
+        for (int lv = 1; lv <= 3; lv++) for (int i = 0; i < PART_NAMES.length; i++) fsDefaults.put(k(lv, PART_NAMES[i]), PART_DEFS[i]);
+    }
+
+    private static void ensureCache(Context ctx) {
+        if (ctx == null) return;
+        if (fsCacheVersion == VERSION && !fsCache.isEmpty()) return;
+        SharedPreferences s = sp(ctx);
+        synchronized (previewMap) {
+            fsCache.clear();
+            for (int lv = 1; lv <= 3; lv++) {
+                boolean over = false;
+                for (int i = 0; i < PART_NAMES.length; i++) {
+                    String key = k(lv, PART_NAMES[i]);
+                    String pv = previewMap.get(key);
+                    String v = pv != null ? pv : s.getString(key, PART_DEFS[i]);
+                    fsCache.put(key, v);
+                    if (i < 2) { if (deltaForSizeValue(v) != 0f) over = true; }
+                    else if (!PART_DEFS[i].equals(v)) over = true;
+                }
+                overrideCache[lv] = over;
+            }
+        }
+        fsCacheVersion = VERSION;
+    }
     private static boolean listenerInit = false;
 
     // SharedPreferences 对监听器只持弱引用，必须用静态强引用字段持有，否则 GC 后监听器失效
@@ -92,11 +124,10 @@ final class FontStyle {
 
     /** 统一读取入口：优先内存预览值，其次 SharedPreferences 持久化值（内存 HashMap 读取微秒级）。 */
     private static String val(Context ctx, String key, String def) {
-        synchronized (previewMap) {
-            String pv = previewMap.get(key);
-            if (pv != null) return pv;
-        }
-        return ctx != null ? sp(ctx).getString(key, def) : def;
+        if (ctx == null) return def;
+        ensureCache(ctx);
+        String v = fsCache.get(key);
+        return v != null ? v : def;
     }
 
     static String valOf(Context ctx, String key, String def) { return val(ctx, key, def); }
@@ -108,25 +139,9 @@ final class FontStyle {
     }
 
     static boolean hasOverride(Context ctx, int level) {
-        if (level < 1 || level > 3) return false;
-        String[] parts = {"cjk_size", "lat_size", "cjk_color", "lat_color", "lat_font", "cjk_style", "lat_style"};
-        String[] defs = {"0", "0", "def", "def", "tv_sans", "default", "normal"};
-        synchronized (previewMap) {
-            for (String part : parts) {
-                if (previewMap.containsKey(k(level, part))) return true;
-            }
-        }
-        if (ctx == null) return false;
-        SharedPreferences s = sp(ctx);
-        for (int i = 0; i < parts.length; i++) {
-            String cur = s.getString(k(level, parts[i]), defs[i]);
-            if (i == 0 || i == 1) {
-                if (deltaForSizeValue(cur) != 0f) return true;
-            } else if (!defs[i].equals(cur)) {
-                return true;
-            }
-        }
-        return false;
+        if (level < 1 || level > 3 || ctx == null) return false;
+        ensureCache(ctx);
+        return overrideCache[level];
     }
 
     static float sizeDelta(Context ctx, int level, boolean cjk) {

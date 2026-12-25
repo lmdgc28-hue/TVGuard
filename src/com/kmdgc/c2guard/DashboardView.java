@@ -1460,7 +1460,11 @@ final class DashboardView extends View {
             }
             return false;
         }
-        // Sub-pages: BACK always pops; report/menu handled in-page; other actions mostly stay on same page
+        // Sub-pages: BACK always pops；三级编辑保存、壁纸画廊「上传」入口、上传页确认等 OK 也会切页（此前只判 BACK，
+        // 遥控器直接保存/进上传页会因缺少旧页快照而硬切无过渡 —— 与触屏路径保持一致补齐）。
+        if (pg == SettingsState.PAGE_EDIT || pg == SettingsState.PAGE_WALL || pg == SettingsState.PAGE_UPLOAD) {
+            return keyCode == KeyEvent.KEYCODE_BACK || isOkKey(keyCode);
+        }
         return keyCode == KeyEvent.KEYCODE_BACK;
     }
 

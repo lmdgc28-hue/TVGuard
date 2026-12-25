@@ -179,25 +179,45 @@ final class CanvasKit {
         return tp.measureText(s);
     }
 
+    /** fit 结果缓存：动画期间整页文本每帧重画，命中后省掉逐条 measureText/字体切换（上限 512 条）。 */
+    private final java.util.LinkedHashMap<String, String> fitCache = new java.util.LinkedHashMap<String, String>(128, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, String> eldest) { return size() > 512; }
+    };
+
     /** 返回不超过 maxW 的字符串（超出部分以 … 截断），保证有界布局下绝不越界重叠。 */
     String fit(String s, float maxW, float size, int weight) {
         if (s == null || s.length() == 0 || maxW <= 4f) return "";
+        boolean cf = customFont();
+        final String key = fontLevel + "_" + (cf ? FontStyle.version() : 0) + "_" + Float.floatToIntBits(maxW) + "_"
+                + Float.floatToIntBits(size) + "_" + weight + "_" + s;
+        synchronized (fitCache) {
+            String hit = fitCache.get(key);
+            if (hit != null) return hit;
+        }
         textPaint(size, pal.label, weight, false);
         tp.setTextAlign(Paint.Align.LEFT);
-        boolean cf = customFont();
         float wFull = cf ? measureRich(s, 0, s.length(), size, weight, false) : tp.measureText(s);
-        if (wFull <= maxW) return s;
-        float ellW = cf ? measureRich("…", 0, 1, size, weight, false) : tp.measureText("…");
-        float budget = maxW - ellW;
-        if (budget <= 0f) return "…";
-        int lo = 0, hi = s.length(), best = 0;
-        while (lo <= hi) {
-            int mid = (lo + hi) >>> 1;
-            float mw = cf ? measureRich(s, 0, mid, size, weight, false) : tp.measureText(s, 0, mid);
-            if (mw <= budget) { best = mid; lo = mid + 1; }
-            else hi = mid - 1;
+        String res;
+        if (wFull <= maxW) {
+            res = s;
+        } else {
+            float ellW = cf ? measureRich("…", 0, 1, size, weight, false) : tp.measureText("…");
+            float budget = maxW - ellW;
+            if (budget <= 0f) {
+                res = "…";
+            } else {
+                int lo = 0, hi = s.length(), best = 0;
+                while (lo <= hi) {
+                    int mid = (lo + hi) >>> 1;
+                    float mw = cf ? measureRich(s, 0, mid, size, weight, false) : tp.measureText(s, 0, mid);
+                    if (mw <= budget) { best = mid; lo = mid + 1; }
+                    else hi = mid - 1;
+                }
+                res = best <= 0 ? "…" : s.substring(0, best) + "…";
+            }
         }
-        return best <= 0 ? "…" : s.substring(0, best) + "…";
+        synchronized (fitCache) { fitCache.put(key, res); }
+        return res;
     }
 
     void txt(Canvas c, String s, float x, float y, float size, int color, int weight) {

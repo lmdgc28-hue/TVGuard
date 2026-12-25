@@ -348,6 +348,7 @@ final class DiagnosticPanel {
                 View c = pageHost.getChildAt(i);
                 if (c != page) {
                     c.animate().cancel();
+                    c.setLayerType(View.LAYER_TYPE_NONE, null);
                     c.setTranslationX(0f);
                     c.setClipBounds(null);
                     pageHost.removeViewAt(i);
@@ -355,6 +356,7 @@ final class DiagnosticPanel {
             }
             if (page.getParent() != pageHost) pageHost.addView(page, new FrameLayout.LayoutParams(-1, -1));
         }
+        page.setLayerType(View.LAYER_TYPE_NONE, null);
         page.setTranslationX(0f);
         page.setClipBounds(null);
         currentPageView = page;
@@ -376,6 +378,7 @@ final class DiagnosticPanel {
             View c = pageHost.getChildAt(i);
             if (c != currentPageView) {
                 c.animate().cancel();
+                c.setLayerType(View.LAYER_TYPE_NONE, null);
                 pageHost.removeViewAt(i);
             }
         }
@@ -383,9 +386,11 @@ final class DiagnosticPanel {
         oldPage.animate().cancel();
         oldPage.setTranslationX(0f);
         oldPage.setClipBounds(null);
+        oldPage.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         final int w = pageHost.getWidth(), h = pageHost.getHeight();
         final View newPage = buildPage();
         pageHost.addView(newPage, new FrameLayout.LayoutParams(-1, -1));
+        newPage.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         currentPageView = newPage;
         final float parallax = w * (340f / 1280f);
         applyPageSlideFrame(dir, 0f, w, h, parallax, oldPage, newPage);
@@ -402,8 +407,10 @@ final class DiagnosticPanel {
                     newPage.postOnAnimation(this);
                 } else {
                     pageAnimRunner = null;
+                    oldPage.setLayerType(View.LAYER_TYPE_NONE, null);
                     oldPage.setTranslationX(0f);
                     oldPage.setClipBounds(null);
+                    newPage.setLayerType(View.LAYER_TYPE_NONE, null);
                     newPage.setTranslationX(0f);
                     newPage.setClipBounds(null);
                     if (oldPage.getParent() == pageHost) pageHost.removeView(oldPage);
