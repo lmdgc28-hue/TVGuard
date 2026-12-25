@@ -37,6 +37,7 @@ public class MainActivity extends Activity {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
 
+        UiTokens.initTypefaces(this);
         prefs = new AppSettings(this);
         Params.localizeDiagnostics(this);
         palette = new Palette();

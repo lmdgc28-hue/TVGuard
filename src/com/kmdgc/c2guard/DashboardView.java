@@ -89,6 +89,14 @@ final class DashboardView extends View {
     private static final int SNAP_W = 640, SNAP_H = 360;
     private final android.graphics.Rect snapSrc = new android.graphics.Rect(0, 0, SNAP_W, SNAP_H);
 
+    // Frosted-glass backdrop for Canvas modal overlays (confirm dialog & appearance quick settings panel)
+    private android.graphics.Bitmap overlayBlurRaw = null, overlayBlurBmp = null;
+    private android.graphics.Canvas overlayBlurCanvas = null;
+    private final android.graphics.Paint overlayBlurPaint = new android.graphics.Paint(
+            android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
+    private final android.graphics.RectF fullCanvasRect = new android.graphics.RectF(0f, 0f, UiConfig.W, UiConfig.H);
+    private boolean overlayBlurValid = false, prevOverlayOpen = false;
+
     DashboardView(Context context, Palette palette, AppSettings prefs) {
         super(context);
         this.pal = palette;
@@ -220,6 +228,7 @@ final class DashboardView extends View {
             enterStartNanos = System.nanoTime() - 10000000000L;
         }
         if (appearanceChanged && navTransT >= 1f) navSnapValid = false;
+        if (appearanceChanged && (stylePanelOpen || confirmKind >= 0)) overlayBlurValid = false;
         if (wasLight != pal.light || wasGlass != pal.glass) kitDirtyHint();
     }
 
@@ -272,9 +281,9 @@ final class DashboardView extends View {
         boolean shz = state.num("shz_granted", 0L) == 1L;
         boolean dump = state.num("perm_dump", 0L) == 1L;
         String lvl = FeatureFlags.get(ctx, FeatureFlags.READ_ONLY_KEY) ? "只读" : (shz || dump ? "L1 完整" : "L2 受限");
-        v[0] = lvl + " · Root " + (FeatureFlags.get(ctx, FeatureFlags.ROOT_ENABLED) ? "开" : "关");
+        v[0] = lvl + "，Root " + (FeatureFlags.get(ctx, FeatureFlags.ROOT_ENABLED) ? "开" : "关");
         long cm = state.num("cleanable_mb", 0L), cp = state.num("cleanable_pkgs", 0L);
-        v[1] = cm > 0L ? ("可清 " + cm + "M · " + cp + " 个应用") : "后台很干净";
+        v[1] = cm > 0L ? ("可清 " + cm + "M，" + cp + " 个应用") : "后台很干净";
         float net = -1f;
         try {
             java.io.File dir = new java.io.File(ctx.getFilesDir(), "diagnostics");
@@ -297,12 +306,12 @@ final class DashboardView extends View {
         int circuit = st != null ? st.optInt("circuitOpen", 0) : 0;
         int snaps = st != null ? st.optInt("restorableCount", 0) : 0;
         sub[0] = "只读" + (FeatureFlags.get(ctx, FeatureFlags.READ_ONLY_KEY) ? "开" : "关")
-                + " · 熔断 " + circuit + " · 恢复快照 " + snaps;
+                + "，熔断 " + circuit + "，恢复快照 " + snaps;
         org.json.JSONObject t24 = st != null ? st.optJSONObject("trend24h") : null;
         int runs = t24 != null ? t24.optInt("runs", 0) : 0;
-        sub[1] = runs > 0 ? ("24h 体检 " + runs + " 次 · 系统日志归因") : "系统日志与 AFR · 趋势体检";
-        sub[2] = "网络 · Private DNS · 热检查 · AFR";
-        sub[3] = "崩溃记录 · 应用用量 · 导出诊断包";
+        sub[1] = runs > 0 ? ("24h 体检 " + runs + " 次，系统日志归因") : "系统日志与 AFR，趋势体检";
+        sub[2] = "网络，Private DNS，热检查，AFR";
+        sub[3] = "崩溃记录，应用用量，导出诊断包";
         return sub;
     }
 
@@ -365,6 +374,8 @@ final class DashboardView extends View {
         if (Wallpapers.onThumbBatch == thumbBatchWake) Wallpapers.onThumbBatch = null;
         if (navSnap != null) { navSnap.recycle(); navSnap = null; }
         if (navScratch != null) { navScratch.recycle(); navScratch = null; }
+        if (overlayBlurRaw != null) { overlayBlurRaw.recycle(); overlayBlurRaw = null; }
+        if (overlayBlurBmp != null) { overlayBlurBmp.recycle(); overlayBlurBmp = null; }
         pal.release();
     }
 
@@ -675,6 +686,17 @@ final class DashboardView extends View {
             drawPageContent(raw, driftX, driftY);
         }
 
+        // 磨砂玻璃模糊底层页面：外观快捷设置面板 / 确认弹窗打开时，底层主页或设置页柔焦虚化
+        boolean overlayOpenNow = confirmKind >= 0 || stylePanelOpen;
+        float blurProgress = Colors.clamp01(Math.max(modalAnim, stylePanelAnim));
+        if (overlayOpenNow && (!prevOverlayOpen || !overlayBlurValid)) captureOverlayBlur();
+        prevOverlayOpen = overlayOpenNow;
+        if (blurProgress > 0.004f && overlayBlurBmp != null) {
+            float be = 1f - (1f - blurProgress) * (1f - blurProgress);
+            overlayBlurPaint.setAlpha((int) (255f * be));
+            raw.drawBitmap(overlayBlurBmp, null, fullCanvasRect, overlayBlurPaint);
+        }
+
         if (modalAnim > 0.004f) {
             if (confirmKind >= 0) {
                 drawModalKind = confirmKind; drawModalTitle = confirmTitle; drawModalDesc = confirmDesc; drawModalOk = confirmOkLabel;
@@ -682,7 +704,7 @@ final class DashboardView extends View {
             overlays.drawModal(kit, raw, drawModalKind, confirmBtn, modalAnim, modalBtnAnim, drawModalTitle, drawModalDesc, drawModalOk);
         }
         if (stylePanelAnim > 0.004f) {
-            String summary = "当前：" + (Themes.IOS27.equals(prefs.uiStyle) ? "iOS 27 液态玻璃" : "iOS 18 官方扁平") + " · "
+            String summary = "当前：" + (Themes.IOS27.equals(prefs.uiStyle) ? "iOS 27 液态玻璃" : "iOS 18 官方扁平") + "，"
                     + ("light".equals(prefs.appearanceMode) ? "浅色" : "dark".equals(prefs.appearanceMode) ? "深色" : "自动（当前" + (pal.light ? "浅" : "深") + "色）");
             overlays.drawStylePanel(kit, raw, stylePanelAnim, stylePanelRow, styleModeAnim, styleThemeAnim, styleRowAnim, summary);
         }
@@ -690,6 +712,22 @@ final class DashboardView extends View {
 
         kit.resetPaints();
         raw.restore();
+    }
+
+    /** Capture current page (home or settings) into a small offscreen buffer and velvet-blur it once per overlay open. */
+    private void captureOverlayBlur() {
+        if (overlayBlurRaw == null) {
+            overlayBlurRaw = android.graphics.Bitmap.createBitmap(BackdropBlur.W, BackdropBlur.H, android.graphics.Bitmap.Config.ARGB_8888);
+            overlayBlurBmp = android.graphics.Bitmap.createBitmap(BackdropBlur.W, BackdropBlur.H, android.graphics.Bitmap.Config.ARGB_8888);
+            overlayBlurCanvas = new android.graphics.Canvas(overlayBlurRaw);
+        }
+        overlayBlurCanvas.save();
+        overlayBlurCanvas.scale(BackdropBlur.W / UiConfig.W, BackdropBlur.H / UiConfig.H);
+        drawPageContent(overlayBlurCanvas, 0f, 0f);
+        overlayBlurCanvas.restore();
+        kit.resetPaints();
+        BackdropBlur.blurInto(overlayBlurRaw, overlayBlurBmp);
+        overlayBlurValid = true;
     }
 
     private void clickSound() {

@@ -39,8 +39,7 @@ final class SettingsSearch {
         EditText query = new EditText(activity);
         query.setSingleLine(true);
         query.setHint(R.string.diag_search);
-        query.setTextSize(DesignTokens.BODY_SP);
-        query.setTextColor(theme.text);
+        UiTokens.applyText(activity, query, UiTokens.FS_BODY, theme.text, 0);
         query.setHintTextColor(theme.text2);
         query.setPadding(dp(activity, 14), dp(activity, 10), dp(activity, 14), dp(activity, 10));
         query.setBackground(boxBg(activity, theme.inset, theme.glass ? theme.cardStroke : theme.sep, 14, 1));
@@ -66,8 +65,7 @@ final class SettingsSearch {
         final ArrayAdapter<Match> adapter = new ArrayAdapter<Match>(activity, android.R.layout.simple_list_item_1, shown) {
             @Override public View getView(int position, View convertView, ViewGroup parent) {
                 TextView tv = (TextView) super.getView(position, convertView, parent);
-                tv.setTextColor(theme.text);
-                tv.setTextSize(15f);
+                UiTokens.applyText(activity, tv, UiTokens.FS_BODY, theme.text, 0);
                 tv.setGravity(Gravity.CENTER_VERTICAL);
                 tv.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
                 return tv;

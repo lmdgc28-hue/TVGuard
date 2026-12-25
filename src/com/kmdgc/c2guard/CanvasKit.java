@@ -274,7 +274,7 @@ final class CanvasKit {
         if (pal.glass) strokeRound(c, sx + 3f, t + 3f, sx + sw - 3f, t + h - 2.5f, rad - 2.5f, 0x99FFFFFF, 1f);
         for (int i = 0; i < n; i++) {
             float near = Colors.clamp01(1f - Math.abs(pos - i));
-            txtBoxC(c, labels[i], l + sw * i + sw / 2f, t + h / 2f + 4.6f, sw - 14f, 13f,
+            txtBoxC(c, labels[i], l + sw * i + sw / 2f, t + h / 2f + 5f, sw - 14f, UiTokens.FS_BODY,
                     Colors.blend(pal.label2, pal.label, near), 1);
         }
     }

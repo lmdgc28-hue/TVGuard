@@ -419,15 +419,16 @@ final class DashboardRenderer {
             Icons.glyph(k, c, FEAT_GLYPHS[i], x + 35f, t + 32f, 6.8f, s.primary);
 
             String v = featValues[i] == null ? "" : featValues[i];
-            int valueCol = s.primary;
-            if (i == 0 && (v.contains("只读") || v.contains("受限"))) valueCol = s.warning;
-            if (i == 3 && v.contains("异常")) valueCol = s.warning;
+            // 主值默认深炭文字色（不再满屏蓝字），仅告警状态使用高可读琥珀/语义色
+            int valueCol = s.textPrimary;
+            if (i == 0 && (v.contains("只读") || v.contains("受限"))) valueCol = s.onWarningContainer;
+            if (i == 3 && v.contains("异常")) valueCol = s.onWarningContainer;
 
             float textMax = w - 64f - 44f;
-            k.txtBoxL(c, FEAT_TITLES[i], x + 64f, t + 23f, textMax, 12.5f, s.textSecondary, 1);
-            String vt = k.fit(v, 300f, 15.5f, 4);
-            k.txtBoxL(c, vt, x + 64f, t + 42f, textMax, 15.5f, valueCol, 4);
-            k.txtBoxL(c, featSubs[i], x + 64f, t + 57f, textMax, 10.5f, s.textTertiary, 1);
+            k.txtBoxL(c, FEAT_TITLES[i], x + 64f, t + 22f, textMax, UiTokens.FS_CAPTION, s.textSecondary, 1);
+            String vt = k.fit(v, 300f, UiTokens.FS_BODY, 2);
+            k.txtBoxL(c, vt, x + 64f, t + 41f, textMax, UiTokens.FS_BODY, valueCol, 2);
+            k.txtBoxL(c, featSubs[i], x + 64f, t + 58f, textMax, UiTokens.FS_CAPTION, s.textSecondary, 0);
             k.chevronR(c, x + w - 24f, t + 32f, s.textTertiary);
 
             if (fa > 0.01f) {

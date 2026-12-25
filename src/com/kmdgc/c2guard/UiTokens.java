@@ -9,7 +9,8 @@ import android.widget.TextView;
  * 设计基准画布 1280×720（真机 3840×2160 时 1 画布单位 = 3 物理像素）。
  * - 圆角：R_XS 小徽标、R_SM 按钮/输入/图标块、R_MD 入口卡/子卡、R_LG 主卡片、R_XL 面板/大弹窗/Dock、R_FULL 胶囊/轨道。
  * - 字号：正文 4 档 FS_CAPTION(12) / FS_BODY(14) / FS_TITLE(18) / FS_HEADLINE(24)，最小 12；大数值另设 FS_METRIC 展示档。
- * - 字体：全局统一 sans-serif 家族，字重 Regular(0/3)、Medium(1)、Semibold(4→medium)、Bold(2)，数字开启 tabular-nums。
+ * - 字体：TV 观看距离（2~3 米）粗体优化，内置 Noto Sans SC SemiBold(600) / Bold(700) 真字重字形，
+ *   weight 0/3 → SemiBold 正文，weight 1/2/4 → Bold 强调，数字开启 tabular-nums，彻底告别细字与假粗体。
  * - 动效：Canvas 与 View 动效统一使用 easeOut / easeIn 曲线、同一组时长与指数衰减速率。
  */
 final class UiTokens {
@@ -33,16 +34,38 @@ final class UiTokens {
     // Stroke widths (canvas units)
     static final float STROKE_HAIRLINE = 1f, FOCUS_RING_SW = 2.4f;
 
-    // ---------- Font family & weights ----------
-    private static final Typeface TF_REGULAR = Typeface.create("sans-serif", Typeface.NORMAL);
+    // ---------- Font family & weights (TV Bold Optimization) ----------
+    // TV 系统字体常只有 Regular 一档中文，sans-serif-medium / BOLD 会退化或假粗体糊笔画。
+    // 内置 Noto Sans SC 600/700 真实粗体字形（子集覆盖 GB2312 全部汉字 + 全部源码文案字符）。
     private static final Typeface TF_MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private static final Typeface TF_BOLD = Typeface.create("sans-serif", Typeface.BOLD);
+    private static volatile Typeface TF_TV_SEMIBOLD = null;
+    private static volatile Typeface TF_TV_BOLD = null;
+    private static boolean fontInitAttempted = false;
 
-    /** Unified typeface lookup: 2=bold, 1/4=medium, otherwise regular. Shared by Canvas and TextView. */
+    /** Load bundled real-weight CJK typefaces once per process (call from Application / Activity / lazy TextView). */
+    static synchronized void initTypefaces(android.content.Context context) {
+        if (fontInitAttempted || context == null) return;
+        fontInitAttempted = true;
+        android.content.Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        try {
+            TF_TV_SEMIBOLD = Typeface.createFromAsset(app.getAssets(), "fonts/NotoSansSC-SemiBold.ttf");
+        } catch (Throwable ignored) { TF_TV_SEMIBOLD = null; }
+        try {
+            TF_TV_BOLD = Typeface.createFromAsset(app.getAssets(), "fonts/NotoSansSC-Bold.ttf");
+        } catch (Throwable ignored) { TF_TV_BOLD = null; }
+    }
+
+    /**
+     * Unified TV typeface lookup (shared by Canvas and TextView):
+     * weight 0/3 (body) → SemiBold 600；weight 1/2/4 (label/title/value emphasis) → Bold 700。
+     * 直接加载字重文件本身，glyph 已是粗体轮廓，不再触发 Paint 二次假粗体描边。
+     */
     static Typeface typeface(int weight) {
-        if (weight == 2) return TF_BOLD;
-        if (weight == 1 || weight == 4) return TF_MEDIUM;
-        return TF_REGULAR;
+        if (weight == 1 || weight == 2 || weight == 4) {
+            return TF_TV_BOLD != null ? TF_TV_BOLD : TF_BOLD;
+        }
+        return TF_TV_SEMIBOLD != null ? TF_TV_SEMIBOLD : TF_MEDIUM;
     }
 
     /**
@@ -60,9 +83,18 @@ final class UiTokens {
 
     /** Apply unified font family, size (canvas units) and color to a native TextView/Button. */
     static void applyText(android.content.Context ctx, TextView tv, float canvasSize, int color, int weight) {
+        if (TF_TV_BOLD == null && !fontInitAttempted && ctx != null) initTypefaces(ctx);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp(ctx, canvasSize));
         tv.setTextColor(color);
         tv.setTypeface(typeface(weight));
+    }
+
+    /** Convert a 1280×720 canvas length (e.g. button height) to dp on the current physical screen. */
+    static int canvasDp(android.content.Context ctx, float canvasUnits) {
+        android.util.DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+        float physicalScale = dm.widthPixels / UiConfig.W;
+        if (physicalScale <= 0f) physicalScale = dm.density;
+        return Math.round(canvasUnits * physicalScale / Math.max(1f, dm.density));
     }
 
     /** Enable tabular figures on numeric TextViews so values do not jitter horizontally. */

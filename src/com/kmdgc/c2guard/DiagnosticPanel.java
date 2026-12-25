@@ -128,7 +128,7 @@ final class DiagnosticPanel {
         LinearLayout header = row();
         header.setPadding(0, 0, 0, dp(UiTokens.SP2));
         headerTitle = label(pageTitle(page), (int) UiTokens.OVERLAY_TITLE_SP, theme.text);
-        headerTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        headerTitle.setTypeface(UiTokens.typeface(2));
         headerTitle.setPadding(dp(DesignTokens.XS), dp(DesignTokens.XS), dp(DesignTokens.XS), dp(DesignTokens.XS));
         header.addView(headerTitle, new LinearLayout.LayoutParams(0, -2, 1));
         header.addView(button(R.string.diag_close, v -> closePanel()));
@@ -293,13 +293,13 @@ final class DiagnosticPanel {
     private Button navChip(String text, boolean selected, View.OnClickListener listener) {
         Button b = new Button(activity);
         b.setText(text);
-        b.setTextSize(14f);
+        UiTokens.applyText(activity, b, UiTokens.FS_BODY, theme.text, selected ? 2 : 1);
         b.setAllCaps(false);
         b.setFocusable(true);
         b.setClickable(true);
-        b.setMinHeight(dp(42));
+        b.setMinHeight(UiTokens.canvasDp(activity, 26f));
         if (android.os.Build.VERSION.SDK_INT >= 26) b.setDefaultFocusHighlightEnabled(false);
-        b.setPadding(dp(6), dp(DesignTokens.SM), dp(6), dp(DesignTokens.SM));
+        b.setPadding(dp(8), dp(DesignTokens.SM), dp(8), dp(DesignTokens.SM));
         b.setStateListAnimator(null);
         final Drawable normalBg = selected ? selectedDrawable()
                 : boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, UiTokens.R_FULL, 1);
@@ -308,8 +308,7 @@ final class DiagnosticPanel {
                 new int[]{android.R.attr.state_focused},
                 new int[]{android.R.attr.state_pressed},
                 new int[]{}
-        }, new int[]{0xFFFFFFFF, 0xFFFFFFFF, normalText}));
-        if (selected) b.setTypeface(Typeface.DEFAULT_BOLD);
+        }, new int[]{theme.accent, theme.accent, normalText}));
         b.setBackground(normalBg);
         b.setOnFocusChangeListener((v, focus) -> {
             v.setBackground(focus ? focusDrawable(UiTokens.R_FULL) : normalBg);
@@ -364,7 +363,7 @@ final class DiagnosticPanel {
             card.setBackground(boxBg(theme.card, theme.cardStroke, 20, 1));
             card.addView(label(names[i], DesignTokens.SMALL_SP, theme.text2));
             metricValues[i] = label(R.string.diag_unavailable, DesignTokens.BODY_SP, theme.text);
-            metricValues[i].setTypeface(Typeface.DEFAULT_BOLD);
+            metricValues[i].setTypeface(UiTokens.typeface(2));
             card.addView(metricValues[i]);
             charts[i] = new Sparkline(activity, i, activity.getString(R.string.diag_sparkline_empty), theme.accent, theme.text2);
             if (trends) card.addView(charts[i], new LinearLayout.LayoutParams(-1, dp(56)));
@@ -402,12 +401,12 @@ final class DiagnosticPanel {
         LinearLayout c1 = column();
         c1.addView(label(R.string.diag_overview_gate_title, DesignTokens.SMALL_SP, theme.text2));
         gateSummaryBox = label(R.string.diag_unavailable, DesignTokens.BODY_SP, theme.text);
-        gateSummaryBox.setTypeface(Typeface.DEFAULT_BOLD);
+        gateSummaryBox.setTypeface(UiTokens.typeface(2));
         c1.addView(gateSummaryBox);
         LinearLayout c2 = column();
         c2.addView(label(R.string.diag_overview_watch_title, DesignTokens.SMALL_SP, theme.text2));
         watchSummaryBox = label(R.string.diag_unavailable, DesignTokens.BODY_SP, theme.text);
-        watchSummaryBox.setTypeface(Typeface.DEFAULT_BOLD);
+        watchSummaryBox.setTypeface(UiTokens.typeface(2));
         c2.addView(watchSummaryBox);
         LinearLayout.LayoutParams clp1 = new LinearLayout.LayoutParams(0, -2, 1);
         clp1.setMargins(0, 0, dp(5), 0);
@@ -445,24 +444,15 @@ final class DiagnosticPanel {
 
     private LinearLayout sectionCard(int titleRes) {
         LinearLayout card = column();
-        card.setPadding(dp(14), dp(10), dp(14), dp(10));
+        card.setPadding(dp(UiTokens.SP4), dp(UiTokens.SP3), dp(UiTokens.SP4), dp(UiTokens.SP3));
         card.setBackground(boxBg(theme.card, theme.cardStroke, UiTokens.R_LG, 1));
         LinearLayout head = row();
-        View bar = new View(activity);
-        bar.setBackground(round(theme.accent, 3));
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(4), dp(15));
-        blp.setMargins(dp(2), dp(4), dp(DesignTokens.SM), dp(4));
-        head.addView(bar, blp);
-        TextView title = label(titleRes, 18, theme.text);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setPadding(dp(DesignTokens.XS), dp(2), dp(DesignTokens.XS), dp(2));
+        TextView title = new TextView(activity);
+        title.setText(titleRes);
+        UiTokens.applyText(activity, title, UiTokens.FS_TITLE, theme.text, 2);
+        title.setPadding(0, dp(2), dp(DesignTokens.XS), dp(UiTokens.SP2));
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(head);
-        View div = new View(activity);
-        div.setBackgroundColor(theme.sep);
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, dp(1));
-        dlp.setMargins(dp(2), dp(6), dp(2), dp(8));
-        card.addView(div, dlp);
         return card;
     }
 
@@ -1347,7 +1337,7 @@ final class DiagnosticPanel {
     // ---------------- SETTINGS (grouped collapsible flags + local prefs + search) ----------------
     private void renderSettings() {
         EditText search = new EditText(activity);
-        search.setSingleLine(true); search.setTextSize(DesignTokens.BODY_SP);
+        search.setSingleLine(true); UiTokens.applyText(activity, search, UiTokens.FS_BODY, theme.text, 0);
         search.setTextColor(theme.text); search.setHintTextColor(theme.text2);
         search.setHint(R.string.diag_search); search.setText(query); search.setSelection(search.getText().length());
         search.setPadding(dp(14), dp(10), dp(14), dp(10));
@@ -1734,7 +1724,8 @@ final class DiagnosticPanel {
 
     private TextView createRowView() {
         TextView row = new TextView(activity);
-        row.setTextSize(DesignTokens.BODY_SP); row.setTextColor(stateTextColors());
+        UiTokens.applyText(activity, row, UiTokens.FS_BODY, theme.text, 0);
+        row.setTextColor(stateTextColors());
         row.setPadding(dp(DesignTokens.MD), dp(DesignTokens.SM), dp(DesignTokens.MD), dp(DesignTokens.SM));
         row.setFocusable(true); row.setClickable(true);
         if (android.os.Build.VERSION.SDK_INT >= 26) row.setDefaultFocusHighlightEnabled(false);
@@ -1814,21 +1805,25 @@ final class DiagnosticPanel {
     private LinearLayout row() { LinearLayout l = new LinearLayout(activity); l.setGravity(Gravity.CENTER_VERTICAL); return l; }
     private TextView label(int text, int size, int color) { return label(activity.getString(text), size, color); }
     private TextView label(String text, int size, int color) {
-        TextView v = new TextView(activity); v.setText(text); v.setTextSize(size); v.setTextColor(color);
+        TextView v = new TextView(activity); v.setText(text);
+        float canvasSize = size >= 26 ? UiTokens.FS_HEADLINE : (size >= 21 ? UiTokens.FS_TITLE
+                : (size >= 17 ? UiTokens.FS_BODY : UiTokens.FS_CAPTION));
+        int weight = canvasSize >= UiTokens.FS_HEADLINE ? 2 : 0;
+        UiTokens.applyText(activity, v, canvasSize, color, weight);
         v.setPadding(dp(DesignTokens.XS), dp(DesignTokens.SM), dp(DesignTokens.XS), dp(DesignTokens.SM)); return v;
     }
     private GradientDrawable round(int color, int radius) {
         GradientDrawable d = new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(radius)); return d;
     }
 
-    /** 与主界面一致的状态色：默认主题文字色，聚焦/按下/选中时为白色（落在 systemBlue 胶囊上）。 */
+    /** 与主界面一致的焦点文字色：聚焦/按下为 systemBlue（落在浅蓝磨砂焦点底上），默认深炭文字色。 */
     private android.content.res.ColorStateList stateTextColors() {
         return new android.content.res.ColorStateList(new int[][]{
                 new int[]{android.R.attr.state_focused},
                 new int[]{android.R.attr.state_pressed},
                 new int[]{android.R.attr.state_selected},
                 new int[]{}
-        }, new int[]{0xFFFFFFFF, 0xFFFFFFFF, theme.accent, theme.text});
+        }, new int[]{theme.accent, theme.accent, theme.accent, theme.text});
     }
 
     private StateListDrawable rowBackground() {
@@ -1841,7 +1836,7 @@ final class DiagnosticPanel {
 
     /** 焦点态：R-SM 按钮 / R-MD 列表行 / R-FULL 筛选 Chip 共用的强调色焦点形状（圆角由调用方 Token 决定）。 */
     private Drawable focusDrawable(int radiusDp) {
-        return boxBg(theme.accent, theme.light ? 0x66FFFFFF : 0x33FFFFFF, radiusDp, glowEnabled ? 2 : 1);
+        return boxBg(theme.light ? 0xFFEAF3FF : 0xFF173A63, theme.accent, radiusDp, 2);
     }
 
     /** 非聚焦态常规按钮背景（R-SM 小控件圆角，不再使用全胶囊）。 */
@@ -1858,9 +1853,8 @@ final class DiagnosticPanel {
 
     /** 弹窗内输入框：与卡片一致的圆角浅底 + 主题文字/占位色。 */
     private void inputBox(EditText et) {
-        et.setTextColor(theme.text);
+        UiTokens.applyText(activity, et, UiTokens.FS_BODY, theme.text, 0);
         et.setHintTextColor(theme.text2);
-        et.setTextSize(DesignTokens.BODY_SP);
         et.setPadding(dp(14), dp(10), dp(14), dp(10));
         et.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, UiTokens.R_SM, 1));
     }
@@ -1869,9 +1863,10 @@ final class DiagnosticPanel {
 
     private Button buttonText(String text, View.OnClickListener listener) {
         Button b = new Button(activity);
-        b.setText(text); b.setTextSize(DesignTokens.BODY_SP);
+        b.setText(text);
+        UiTokens.applyText(activity, b, UiTokens.FS_BODY, theme.text, 1);
         b.setTextColor(stateTextColors());
-        b.setAllCaps(false); b.setMinHeight(dp(DesignTokens.MIN_TOUCH_DP)); b.setFocusable(true); b.setClickable(true);
+        b.setAllCaps(false); b.setMinHeight(UiTokens.canvasDp(activity, 28f)); b.setFocusable(true); b.setClickable(true);
         if (android.os.Build.VERSION.SDK_INT >= 26) b.setDefaultFocusHighlightEnabled(false);
         b.setPadding(dp(DesignTokens.MD), dp(DesignTokens.SM), dp(DesignTokens.MD), dp(DesignTokens.SM));
         b.setStateListAnimator(null);
@@ -1951,7 +1946,7 @@ final class DiagnosticPanel {
             this.accentColor = accentColor;
             setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             placeholderPaint.setColor(mutedColor);
-            placeholderPaint.setTextSize(getResources().getDisplayMetrics().scaledDensity * 12f);
+            placeholderPaint.setTextSize(UiTokens.textSizeSp(getContext(), UiTokens.FS_CAPTION) * getResources().getDisplayMetrics().scaledDensity);
         }
         void setSamples(DiagnosticMetrics.Sample[] samples) { this.samples = samples; invalidate(); }
         @Override protected void onDraw(Canvas c) {

@@ -3,6 +3,8 @@ package com.kmdgc.c2guard;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.DialogInterface;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -12,12 +14,15 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
-import android.view.animation.AccelerateInterpolator;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+
+import java.util.ArrayList;
 
 /**
- * 统一 OverlayScaffold：全屏自定义遮罩 + 居中固定尺寸 R-XL 卡片。
+ * 统一 OverlayScaffold：磨砂玻璃模糊底层页面背景 + 居中固定尺寸 R-XL 卡片。
+ * - 底层页面背景通过应用内快照模糊（BackdropBlur）实现，不依赖系统跨窗口模糊开关；遮罩仅保留轻薄色调 veil。
+ * - 若已有下层弹窗（如诊断面板上的确认弹窗），会把下层弹窗卡片一并合成后模糊，保证多层模态真实景深。
  * - 彻底废弃系统 Dialog 默认动画/尺寸动画：窗口为全屏透明 MATCH_PARENT，无 FLAG_DIM_BEHIND、无 WindowAnimations。
  * - show 前完成 measure/layout：卡片尺寸（面板固定 92%×88%；确认/详情弹层按内容预测量并锁定高度）在首帧前确定，
  *   之后绝不 resize / wrap_content / 重新居中，因此无“弹一下”。
@@ -31,6 +36,9 @@ final class OverlayScaffold {
     private final Activity activity;
     private final Dialog dialog;
     private final FrameLayout windowRoot;
+    private final ImageView backdropView;
+    private final Bitmap backdropBitmap;
+    private final Canvas backdropCanvas;
     private final View scrim;
     private final FrameLayout card;
     private final FrameLayout contentHost;
@@ -40,6 +48,8 @@ final class OverlayScaffold {
     private Runnable afterAction;
     private boolean closing, dismissed;
     private boolean isPanel;
+
+    private static final ArrayList<OverlayScaffold> ACTIVE = new ArrayList<>();
 
     private OverlayScaffold(Activity activity, GradientDrawable cardBg, int cardW, int cardH, boolean panel) {
         this.activity = activity;
@@ -52,6 +62,7 @@ final class OverlayScaffold {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCanceledOnTouchOutside(false);
         dialog.setCancelable(true);
+        dialog.setOnDismissListener(d -> cleanupResources());
         dialog.setOnKeyListener((d, keyCode, event) -> {
             if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
                 if (event.getAction() == KeyEvent.ACTION_UP) dismiss();
@@ -71,8 +82,16 @@ final class OverlayScaffold {
 
         windowRoot = new FrameLayout(activity);
         windowRoot.setBackgroundColor(Color.TRANSPARENT);
+        backdropBitmap = BackdropBlur.newBitmap();
+        backdropCanvas = new Canvas(backdropBitmap);
+        backdropView = new ImageView(activity);
+        backdropView.setScaleType(ImageView.ScaleType.FIT_XY);
+        backdropView.setClickable(false);
+        backdropView.setFocusable(false);
+        backdropView.setImageBitmap(backdropBitmap);
+        windowRoot.addView(backdropView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         scrim = new View(activity);
-        scrim.setBackgroundColor(scheme.scrim);
+        scrim.setBackgroundColor(frostedVeilColor(scheme));
         scrim.setClickable(true);
         scrim.setFocusable(false);
         windowRoot.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -136,6 +155,8 @@ final class OverlayScaffold {
         windowRoot.measure(View.MeasureSpec.makeMeasureSpec(sw, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(sh, View.MeasureSpec.EXACTLY));
         windowRoot.layout(0, 0, sw, sh);
+        captureBackdrop(UiTokens.scheme(activity), sw, sh);
+        backdropView.setAlpha(0f);
         scrim.setAlpha(0f);
         card.setAlpha(0f);
         card.setScaleX(fromScale);
@@ -143,6 +164,7 @@ final class OverlayScaffold {
         card.setTranslationY(fromTranslatePx);
         contentHost.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
 
+        if (!ACTIVE.contains(this)) ACTIVE.add(this);
         dialog.show();
         // 首帧绘制仍为 alpha=0（无闪白）；下一帧启动动画，再下一帧才交付焦点（不先聚焦默认项再跳）
         card.post(() -> {
@@ -152,8 +174,43 @@ final class OverlayScaffold {
             card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
                     .setDuration(dur).setInterpolator(ease).start();
             scrim.animate().alpha(1f).setDuration(dur).setInterpolator(ease).start();
+            backdropView.animate().alpha(1f).setDuration(dur).setInterpolator(ease).start();
             card.postDelayed(this::deliverFocus, 16L);
         });
+    }
+
+    private static int frostedVeilColor(UiTokens.Scheme scheme) {
+        // 轻薄 veil 保留磨砂模糊底色的通透感（原 0x8C000000 55% 深黑会盖掉模糊细节）
+        return scheme.light ? 0x2E1C1C1E : 0x57141821;
+    }
+
+    /** Snapshot underlying Activity page + already-open lower modal cards, then apply velvet Gaussian-like blur once. */
+    private void captureBackdrop(UiTokens.Scheme scheme, int sw, int sh) {
+        try {
+            backdropView.setVisibility(View.VISIBLE);
+            backdropCanvas.save();
+            backdropCanvas.scale(BackdropBlur.W / (float) Math.max(1, sw), BackdropBlur.H / (float) Math.max(1, sh));
+            View decor = activity.getWindow().getDecorView();
+            if (decor != null) decor.draw(backdropCanvas);
+            for (int i = 0; i < ACTIVE.size(); i++) {
+                OverlayScaffold s = ACTIVE.get(i);
+                if (s == this || !s.dialog.isShowing() || s.dismissed) continue;
+                View cv = s.card;
+                backdropCanvas.save();
+                backdropCanvas.translate(cv.getLeft() + cv.getTranslationX(), cv.getTop() + cv.getTranslationY());
+                backdropCanvas.scale(cv.getScaleX(), cv.getScaleY(), cv.getPivotX(), cv.getPivotY());
+                cv.draw(backdropCanvas);
+                backdropCanvas.restore();
+            }
+            backdropCanvas.restore();
+            BackdropBlur.blurInto(backdropBitmap, backdropBitmap);
+            backdropView.setImageBitmap(backdropBitmap);
+            scrim.setBackgroundColor(frostedVeilColor(scheme));
+        } catch (Throwable t) {
+            // Snapshot failure: hide blur layer and fall back to standard dim scrim (never blocks dialog open)
+            backdropView.setVisibility(View.GONE);
+            scrim.setBackgroundColor(scheme.scrim);
+        }
     }
 
     private void deliverFocus() {
@@ -191,18 +248,29 @@ final class OverlayScaffold {
         contentHost.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         card.animate().cancel();
         scrim.animate().cancel();
+        backdropView.animate().cancel();
         long dur = UiTokens.MOTION_OUT_MS;
         android.view.animation.Interpolator ease = UiTokens.easeIn();
         card.animate().alpha(0f).scaleX(fromScale).scaleY(fromScale).translationY(fromTranslatePx)
                 .setDuration(dur).setInterpolator(ease).withEndAction(this::finishDismiss).start();
         scrim.animate().alpha(0f).setDuration(dur).setInterpolator(ease).start();
+        backdropView.animate().alpha(0f).setDuration(dur).setInterpolator(ease).start();
     }
 
     private void finishDismiss() {
         if (dismissed) return;
         dismissed = true;
+        cleanupResources();
         try { dialog.dismiss(); } catch (Throwable ignored) {}
         runAfter();
+    }
+
+    private void cleanupResources() {
+        ACTIVE.remove(this);
+        try {
+            backdropView.setImageDrawable(null);
+            if (!backdropBitmap.isRecycled()) backdropBitmap.recycle();
+        } catch (Throwable ignored) {}
     }
 
     private void runAfter() {

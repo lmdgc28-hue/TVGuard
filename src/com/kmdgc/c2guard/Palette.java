@@ -33,11 +33,11 @@ final class Palette {
     int groupBg, groupCard, groupSep;
     int focusRing;
 
-    final Typeface tfLight = UiTokens.typeface(0);
-    final Typeface tfRegular = UiTokens.typeface(0);
-    final Typeface tfMedium = UiTokens.typeface(1);
-    final Typeface tfSemi = UiTokens.typeface(4);
-    final Typeface tfBold = UiTokens.typeface(2);
+    Typeface tfLight = UiTokens.typeface(0);
+    Typeface tfRegular = UiTokens.typeface(0);
+    Typeface tfMedium = UiTokens.typeface(1);
+    Typeface tfSemi = UiTokens.typeface(4);
+    Typeface tfBold = UiTokens.typeface(2);
 
     android.content.Context appContext = null;
 
@@ -84,6 +84,8 @@ final class Palette {
     private float rimStrokeW = 2f, keyStrokeW = 2.4f, bounceStrokeW = 1.8f;
 
     void configure(String style, boolean lightMode, int density, int highlight) {
+        tfLight = UiTokens.typeface(0); tfRegular = UiTokens.typeface(0); tfMedium = UiTokens.typeface(1);
+        tfSemi = UiTokens.typeface(4); tfBold = UiTokens.typeface(2);
         uiStyle = Themes.IOS27.equals(style) ? Themes.IOS27 : Themes.IOS18;
         glass = Themes.IOS27.equals(uiStyle);
         light = lightMode;

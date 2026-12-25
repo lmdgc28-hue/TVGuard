@@ -36,18 +36,15 @@ final class IosDialog {
         if (title != null && !title.isEmpty()) {
             TextView t = new TextView(activity);
             t.setText(title);
-            t.setTextSize(21);
-            t.setTextColor(sc.textPrimary);
-            t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            UiTokens.applyText(activity, t, UiTokens.FS_TITLE, sc.textPrimary, 2);
             t.setPadding(dp(activity, 2), dp(activity, 2), dp(activity, 2), dp(activity, 6));
             box.addView(t);
         }
         if (msg != null && !msg.isEmpty()) {
             TextView m = new TextView(activity);
             m.setText(msg);
-            m.setTextSize(UiTokens.OVERLAY_BODY_SP);
-            m.setTextColor(sc.textSecondary);
-            m.setLineSpacing(dp(activity, 2), 1.12f);
+            UiTokens.applyText(activity, m, UiTokens.FS_BODY, sc.textSecondary, 0);
+            m.setLineSpacing(dp(activity, 3), 1.16f);
             m.setPadding(dp(activity, 2), dp(activity, 2), dp(activity, 2), dp(activity, 12));
             box.addView(m);
         }
@@ -101,12 +98,11 @@ final class IosDialog {
                                        boolean primary, boolean danger, View.OnClickListener click) {
         Button b = new Button(activity);
         b.setText(text);
-        b.setTextSize(UiTokens.OVERLAY_BUTTON_SP);
+        UiTokens.applyText(activity, b, UiTokens.FS_BODY, sc.textPrimary, 2);
         b.setAllCaps(false);
-        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         b.setFocusable(true);
         b.setClickable(true);
-        b.setMinHeight(dp(activity, 48));
+        b.setMinHeight(UiTokens.canvasDp(activity, 32f));
         if (Build.VERSION.SDK_INT >= 26) b.setDefaultFocusHighlightEnabled(false);
         b.setPadding(dp(activity, DesignTokens.MD), dp(activity, DesignTokens.SM), dp(activity, DesignTokens.MD), dp(activity, DesignTokens.SM));
         b.setStateListAnimator(null);
@@ -132,8 +128,8 @@ final class IosDialog {
             v.animate().cancel();
             float s = f ? UiTokens.FOCUS_SCALE : 1f;
             v.animate().scaleX(s).scaleY(s).setDuration(UiTokens.MOTION_FOCUS_MS)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
-            if (f) v.setElevation(dp(activity, 6)); else v.setElevation(0f);
+                    .setInterpolator(UiTokens.easeOut()).start();
+            v.setElevation(0f);
         });
         b.setOnTouchListener((v, e) -> {
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
