@@ -141,6 +141,9 @@ final class DiagnosticPanel {
         root.setPadding(dp(UiTokens.SP5), dp(UiTokens.SP4), dp(UiTokens.SP5), dp(UiTokens.SP4));
         pageHost = new FrameLayout(activity);
         root.addView(pageHost, new FrameLayout.LayoutParams(-1, -1));
+        // 首帧前先用上次落盘的状态填充各行/脚注：进入诊断中心时页面已是完整内容，不再先显示「—」再跳成真实值，
+        // 也不会因为底部状态脚注从空变多行而在入场动画后发生一次布局跳动。
+        if (lastStatus == null) lastStatus = readCachedStatus();
         View firstPage = buildPage();
         pageHost.addView(firstPage, new FrameLayout.LayoutParams(-1, -1));
         currentPageView = firstPage;
@@ -1738,7 +1741,9 @@ final class DiagnosticPanel {
                 }
             }
         }, 6000L);
-        runRemote("panel_status", "status.json", obj -> {
+        // 被动状态刷新不再走会显示「正在执行：刷新状态…」加载条的 runRemote：进入诊断中心及各级页面切换
+        // 期间不能出现加载提示（否则入场/推入动画里先冒出加载条再消失，观感与设置中心不一致）。
+        runRemoteSilent("panel_status", "status.json", obj -> {
             java.util.List<JsonCallback> copy;
             synchronized (statusWaiters) {
                 if (statusBatchToken != token) return;
@@ -1750,6 +1755,17 @@ final class DiagnosticPanel {
             applyGlobalStatus(obj);
             for (JsonCallback c : copy) if (c != null) c.onResult(obj);
         });
+    }
+
+    /** 同步读取上一次的守护状态缓存（仅首帧占位用，随后静默刷新会覆盖为最新值）。 */
+    private JSONObject readCachedStatus() {
+        try {
+            File f = new File(activity.getFilesDir(), "diagnostics/ui/status.json");
+            if (!f.isFile() || f.length() <= 2 || f.length() > 512 * 1024L) return null;
+            String text = readFileText(f);
+            if (text == null || text.length() <= 2) return null;
+            return new JSONObject(text);
+        } catch (Throwable ignored) { return null; }
     }
 
     private void applyGlobalStatus(JSONObject s) {

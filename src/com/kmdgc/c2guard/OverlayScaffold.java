@@ -48,6 +48,8 @@ final class OverlayScaffold {
     private Runnable afterAction;
     private boolean closing, dismissed;
     private boolean isPanel;
+    /** 手动逐帧驱动的入场/退场动画（按真实纳秒计时）：不随系统 animator_duration_scale 缩放，与设置中心 240ms 转场观感一致。 */
+    private Runnable openRunner, closeRunner;
     /** 返回键拦截（返回 true = 已消费，不关闭弹窗）：用于面板内二级页 BACK 先回到诊断中心。 */
     interface BackInterceptor { boolean intercept(); }
     private BackInterceptor backInterceptor;
@@ -181,14 +183,35 @@ final class OverlayScaffold {
         // 首帧绘制仍为 alpha=0（无闪白）；下一帧启动动画，再下一帧才交付焦点（不先聚焦默认项再跳）
         card.post(() -> {
             if (closing || dismissed) return;
-            long dur = UiTokens.MOTION_IN_MS;
-            android.view.animation.Interpolator ease = UiTokens.easeOut();
-            card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
-                    .setDuration(dur).setInterpolator(ease).start();
-            scrim.animate().alpha(1f).setDuration(dur).setInterpolator(ease).start();
-            backdropView.animate().alpha(1f).setDuration(dur).setInterpolator(ease).start();
+            startOpenAnim();
             card.postDelayed(this::deliverFocus, 16L);
         });
+    }
+
+    private void startOpenAnim() {
+        if (openRunner != null) return;
+        final long durNs = UiTokens.MOTION_IN_MS * 1000000L;
+        final long startNs = System.nanoTime();
+        final android.view.animation.Interpolator ease = UiTokens.easeOut();
+        final Runnable r = new Runnable() {
+            @Override public void run() {
+                if (openRunner != this) return;
+                if (closing || dismissed) { openRunner = null; return; }
+                float t = Math.min(1f, (System.nanoTime() - startNs) / (float) durNs);
+                float e = ease.getInterpolation(t);
+                card.setAlpha(e);
+                float sc = fromScale + (1f - fromScale) * e;
+                card.setScaleX(sc);
+                card.setScaleY(sc);
+                card.setTranslationY(fromTranslatePx * (1f - e));
+                scrim.setAlpha(e);
+                backdropView.setAlpha(e);
+                if (t < 1f) card.postOnAnimation(this);
+                else openRunner = null;
+            }
+        };
+        openRunner = r;
+        card.postOnAnimation(r);
     }
 
     private static int frostedVeilColor(UiTokens.Scheme scheme) {
@@ -268,16 +291,35 @@ final class OverlayScaffold {
         if (closing) return;
         if (!dialog.isShowing()) { dismissed = true; runAfter(); return; }
         closing = true;
+        openRunner = null;
         contentHost.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        card.animate().cancel();
-        scrim.animate().cancel();
-        backdropView.animate().cancel();
-        long dur = UiTokens.MOTION_OUT_MS;
-        android.view.animation.Interpolator ease = UiTokens.easeIn();
-        card.animate().alpha(0f).scaleX(fromScale).scaleY(fromScale).translationY(fromTranslatePx)
-                .setDuration(dur).setInterpolator(ease).withEndAction(this::finishDismiss).start();
-        scrim.animate().alpha(0f).setDuration(dur).setInterpolator(ease).start();
-        backdropView.animate().alpha(0f).setDuration(dur).setInterpolator(ease).start();
+        startCloseAnim();
+    }
+
+    private void startCloseAnim() {
+        final long durNs = UiTokens.MOTION_OUT_MS * 1000000L;
+        final long startNs = System.nanoTime();
+        final android.view.animation.Interpolator ease = UiTokens.easeIn();
+        final float a0 = card.getAlpha(), sx0 = card.getScaleX(), sy0 = card.getScaleY(), ty0 = card.getTranslationY();
+        final float s0 = scrim.getAlpha(), b0 = backdropView.getAlpha();
+        final Runnable r = new Runnable() {
+            @Override public void run() {
+                if (closeRunner != this) return;
+                float t = Math.min(1f, (System.nanoTime() - startNs) / (float) durNs);
+                float e = ease.getInterpolation(t);
+                float k = 1f - e;
+                card.setAlpha(a0 * k);
+                card.setScaleX(sx0 + (fromScale - sx0) * e);
+                card.setScaleY(sy0 + (fromScale - sy0) * e);
+                card.setTranslationY(ty0 + (fromTranslatePx - ty0) * e);
+                scrim.setAlpha(s0 * k);
+                backdropView.setAlpha(b0 * k);
+                if (t < 1f) card.postOnAnimation(this);
+                else { closeRunner = null; finishDismiss(); }
+            }
+        };
+        closeRunner = r;
+        card.postOnAnimation(r);
     }
 
     private void finishDismiss() {
@@ -289,6 +331,8 @@ final class OverlayScaffold {
     }
 
     private void cleanupResources() {
+        openRunner = null;
+        closeRunner = null;
         ACTIVE.remove(this);
         synchronized (this) {
             try {
