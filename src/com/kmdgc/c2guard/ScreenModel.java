@@ -64,7 +64,7 @@ final class ScreenModel {
         float avRatio = ratio;
         availNumText = String.format(Locale.US, "%.2f", avail / 1048576f);
         availPctText = Math.round(ratio * 100f) + "%";
-        availSubText = String.format(Locale.US, "已用 %.2f / %.2f GiB", Math.max(0L, totalKb - avail) / 1048576f, totalKb / 1048576f);
+        availSubText = String.format(Locale.US, "可用 %s GiB · 已用 %.2f GiB", availNumText, Math.max(0L, totalKb - avail) / 1048576f);
         dmaNumText = String.valueOf(Math.round(dma / 1024f));
 
         int n = history.size();
@@ -189,14 +189,13 @@ final class ScreenModel {
         detailLineLeft = shzOn ? "Shizuku 真实清理已启用 · 白名单/媒体会话/前台永保" : "未启用 Shizuku · 体检定位 + 直达系统强停";
         detailLineRight = "冷却 " + st.num("cooldown", 180L) + "s · 门限 " + minGain + " MiB";
 
+        // 精简 6 项 Dock（连接音箱/回连开关保留在设置中心「蓝牙音箱」分类，业务能力不变）
         btnLabel[0] = "内存体检";
         btnLabel[1] = "立即刷新";
-        btnLabel[2] = "连接音箱";
-        btnLabel[3] = shzOn ? (paused ? "恢复自动清" : "暂停自动清") : (paused ? "恢复提醒" : "暂停提醒");
-        btnLabel[4] = shzOn ? "立即清后台" : "去清后台";
-        btnLabel[5] = "设置中心";
-        btnLabel[6] = btAutoOn ? "回连：开" : "回连：关";
-        btnLabel[7] = "外观切换";
+        btnLabel[2] = shzOn ? (paused ? "恢复自动清" : "暂停自动清") : (paused ? "恢复提醒" : "暂停提醒");
+        btnLabel[3] = shzOn ? "立即清后台" : "去清后台";
+        btnLabel[4] = "设置中心";
+        btnLabel[5] = "外观切换";
 
         cpuC10 = st.num("cpu_c10", 0L);
         gpuC10 = st.num("gpu_c10", 0L);
@@ -255,8 +254,8 @@ final class ScreenModel {
                     break;
                 case C_CPU: {
                     int bk = cpuC10Final >= 800 ? 2 : 0;
-                    cards[i] = new CardData("CPU 温度", fmtC(cpuC10Final), "°C", fmtC(cpuC10Final) + "°C",
-                            "CPU 实时占用 " + cpuPct + "%", cpuR, bk, Icons.GAUGE);
+                    cards[i] = new CardData("CPU 温度", fmtC(cpuC10Final), "°C", bk == 2 ? "偏热注意" : "温度正常",
+                            "CPU 实时占用 " + cpuPct + "%", Colors.clamp01(cpuC10Final / 850f), bk, Icons.GAUGE);
                     break;
                 }
                 case C_GPU: {
@@ -283,7 +282,7 @@ final class ScreenModel {
                             "系统进程共 " + procCntFinal + " 个", Colors.clamp01(cachedCntFinal / 40f), 0, Icons.BOLT);
                     break;
                 default:
-                    cards[i] = new CardData("可用内存", availNumText, "GiB", availPctText, availSubText, avR, 0, Icons.SHIELD);
+                    cards[i] = new CardData("可用内存", availNumText, "GiB", availPctText + " 可用", availSubText, avR, 0, Icons.SHIELD);
                     break;
             }
         }
@@ -296,7 +295,8 @@ final class ScreenModel {
                 return new CardData("交换占用", swTotKbPos ? dmaNumText : "--", swTotKbPos ? "MiB" : "", dmaCountText, "ZRAM 交换分区压力", swR, 1, Icons.CHIP);
             case C_CPU: {
                 int bk = cpuC10 >= 800 ? 2 : 0;
-                return new CardData("CPU 温度", fmtC(cpuC10), "°C", "占用 " + cpuPct + "%", "CPU 实时占用 " + cpuPct + "%", cpuPct / 100f, bk, Icons.GAUGE);
+                return new CardData("CPU 温度", fmtC(cpuC10), "°C", bk == 2 ? "偏热注意" : "温度正常",
+                        "CPU 实时占用 " + cpuPct + "%", Colors.clamp01(cpuC10 / 850f), bk, Icons.GAUGE);
             }
             case C_GPU: {
                 int bk = gpuC10 >= 800 ? 2 : 0;
@@ -312,7 +312,7 @@ final class ScreenModel {
             case C_C2:
                 return new CardData("后台缓存数", String.valueOf(cntCachedField), "个", "adj≥900", "空闲缓存进程数", Colors.clamp01(cntCachedField / 40f), 0, Icons.BOLT);
             default:
-                return new CardData("可用内存", availNumText, "GiB", availPctText, availSubText, avR, 0, Icons.SHIELD);
+                return new CardData("可用内存", availNumText, "GiB", availPctText + " 可用", availSubText, avR, 0, Icons.SHIELD);
         }
     }
 

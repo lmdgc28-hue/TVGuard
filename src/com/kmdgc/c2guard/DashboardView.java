@@ -463,7 +463,7 @@ final class DashboardView extends View {
         topFocusPos = Math.max(0, Math.min(4, topFocus));
         modalBtnAnim = confirmBtn;
         styleRowAnim = stylePanelRow;
-        renderer.dockFocusX = 213f + focus * 122f;
+        renderer.dockFocusX = 160f + focus * 192f;
         navTransT = 1f; navSnapValid = false;
         lastNavKey = settings.page * 10 + settings.setZone;
     }
@@ -524,7 +524,7 @@ final class DashboardView extends View {
         if (Math.abs(ts - snackbarAnim) < 0.004f) snackbarAnim = ts;
 
         // Unified sliding Dock focus bubble X (one shared motion curve & speed multiplier)
-        float dockTarget = 213f + focus * 122f;
+        float dockTarget = 160f + focus * 192f;
         renderer.dockFocusX = approach(renderer.dockFocusX, dockTarget, 16f * sm, dt);
         if (Math.abs(dockTarget - renderer.dockFocusX) > 0.25f) active = true;
 
@@ -912,7 +912,7 @@ final class DashboardView extends View {
         // Dock focus: UP moves up onto the feature tiles, LEFT/RIGHT slide smoothly along Dock
         switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_UP: {
-                tileFocus = focus < 4 ? 2 : 3;
+                tileFocus = focus < 3 ? 2 : 3;
                 lastTile = tileFocus;
                 clickSound(); wake(); return true;
             }
@@ -922,7 +922,7 @@ final class DashboardView extends View {
                 if (focus > 0) { focus--; clickSound(); }
                 break;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
-                if (focus < 7) { focus++; clickSound(); }
+                if (focus < 5) { focus++; clickSound(); }
                 break;
         }
         wake();
@@ -967,7 +967,7 @@ final class DashboardView extends View {
         segFocused = false;
         topFocus = -1;
         boolean paused = state.num("paused", 0L) == 1L;
-        boolean btAuto = state.num("bt_auto", 1L) == 1L;
+        // 6 项 Dock：0 内存体检 · 1 立即刷新 · 2 暂停/恢复自动清 · 3 立即清后台 · 4 设置中心 · 5 外观切换
         switch (focus) {
             case 0:
                 lastCommandAtMs = System.currentTimeMillis();
@@ -979,13 +979,9 @@ final class DashboardView extends View {
                 break;
             case 2:
                 lastCommandAtMs = System.currentTimeMillis();
-                bridge.sendCommand("bt_connect");
-                break;
-            case 3:
-                lastCommandAtMs = System.currentTimeMillis();
                 bridge.sendCommand(paused ? "resume" : "pause");
                 break;
-            case 4:
+            case 3:
                 if (state.num("shz_granted", 0L) == 1L) {
                     confirmKind = 4; confirmCmd = "clean_cached"; confirmTitle = "立即清理非保护后台？";
                     confirmDesc = "通过 Shizuku 结束非保护后台缓存，并强停顽固大占存应用\n当前前台、媒体/投屏会话、输入法与白名单均不受影响";
@@ -997,14 +993,10 @@ final class DashboardView extends View {
                 }
                 confirmBtn = 1;
                 break;
-            case 5:
+            case 4:
                 prepareNavSnapshot();
                 settings.open();
                 wake();
-                break;
-            case 6:
-                lastCommandAtMs = System.currentTimeMillis();
-                bridge.sendCommand(btAuto ? "bt_auto_off" : "bt_auto_on");
                 break;
             default:
                 stylePanelOpen = true;

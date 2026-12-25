@@ -1,7 +1,6 @@
 package com.kmdgc.c2guard;
 
 import android.app.Activity;
-import android.app.Dialog;
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
@@ -85,13 +84,12 @@ final class SettingsSearch {
             }
             @Override public void afterTextChanged(Editable s) {}
         });
-        final Dialog dialog = IosDialog.show(activity, activity.getString(R.string.diag_search), null, layout,
+        final OverlayScaffold dialog = IosDialog.show(activity, activity.getString(R.string.diag_search), null, layout,
                 null, activity.getString(R.string.diag_cancel), null, null, query);
         list.setOnItemClickListener((parent, view, position, id) -> {
             if (position < 0 || position >= shown.size()) return;
             Match match = shown.get(position);
-            dialog.dismiss();
-            listener.navigate(match.category, match.item);
+            dialog.dismiss(() -> listener.navigate(match.category, match.item));
         });
         list.requestFocus();
     }

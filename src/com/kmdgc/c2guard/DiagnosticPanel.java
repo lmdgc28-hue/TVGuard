@@ -70,8 +70,8 @@ final class DiagnosticPanel {
 
     private final MainActivity activity;
     private final boolean reducedMotion;
-    private final Dialog dialog;
-    private static final int CARD_R = 18;
+    private OverlayScaffold overlay;
+    private static final int CARD_R = UiTokens.R_MD;
     private DiagTheme theme;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
@@ -112,99 +112,66 @@ final class DiagnosticPanel {
     }
 
     DiagnosticPanel(MainActivity activity, int initialPage, boolean reducedMotion) {
-        this.activity = activity; this.page = initialPage; this.reducedMotion = reducedMotion;
+        this.activity = activity;
+        // 旧版隐藏设置页已废弃入口：任何误传的 SETTINGS 一律回到「诊断总览」，保证顶栏/导航/返回逻辑一致
+        this.page = initialPage == SETTINGS ? OVERVIEW : initialPage;
+        this.reducedMotion = reducedMotion;
         this.theme = DiagTheme.resolve(activity);
         introPending = initialPage == INTRO;
-        dialog = new Dialog(activity);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setOnDismissListener(d -> {
-            closed = true; stopSampling(); worker.shutdownNow();
-            activity.onDiagnosticsClosed(this);
-            completeIntro();
-        });
     }
 
     void show() {
         root = column();
         theme = DiagTheme.resolve(activity);
-        root.setPadding(dp(DesignTokens.XL), dp(DesignTokens.LG), dp(DesignTokens.XL), dp(DesignTokens.LG));
-        root.setBackground(theme.pageBackground(activity));
+        root.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        root.setPadding(dp(UiTokens.SP5), dp(UiTokens.SP4), dp(UiTokens.SP5), dp(UiTokens.SP4));
         LinearLayout header = row();
-        headerTitle = label(pageTitle(page), DesignTokens.TITLE_SP, theme.text);
+        header.setPadding(0, 0, 0, dp(UiTokens.SP2));
+        headerTitle = label(pageTitle(page), (int) UiTokens.OVERLAY_TITLE_SP, theme.text);
         headerTitle.setTypeface(Typeface.DEFAULT_BOLD);
         headerTitle.setPadding(dp(DesignTokens.XS), dp(DesignTokens.XS), dp(DesignTokens.XS), dp(DesignTokens.XS));
         header.addView(headerTitle, new LinearLayout.LayoutParams(0, -2, 1));
-        header.addView(button(R.string.diag_close, v -> dialog.dismiss()));
+        header.addView(button(R.string.diag_close, v -> closePanel()));
         root.addView(header);
         nav = column();
         root.addView(nav, new LinearLayout.LayoutParams(-1, -2));
         statusBanner = label(pageBanner(page), DesignTokens.SMALL_SP, theme.accent);
         statusBanner.setTag("statusBanner");
         statusBanner.setPadding(dp(DesignTokens.MD), dp(DesignTokens.SM), dp(DesignTokens.MD), dp(DesignTokens.SM));
-        statusBanner.setBackground(boxBg(theme.accentSoft, theme.accentSoft, 14, 1));
+        statusBanner.setBackground(boxBg(theme.accentSoft, theme.accentSoft, UiTokens.R_SM, 1));
         LinearLayout.LayoutParams blp2 = new LinearLayout.LayoutParams(-1, -2);
         blp2.setMargins(0, 0, 0, dp(DesignTokens.SM));
         root.addView(statusBanner, blp2);
         renderNav();
         scroll = new FocusFollowScrollView(activity, this);
-        scroll.setFillViewport(false);
+        scroll.setFillViewport(true);
         scroll.setSmoothScrollingEnabled(false);
+        scroll.setVerticalScrollBarEnabled(false);
         content = column();
-        scroll.addView(content);
+        scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        dialog.setContentView(root);
         renderPage();
-        Window w = dialog.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(android.graphics.Color.TRANSPARENT));
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(0.65f);
-        }
-        dialog.setOnShowListener(d -> main.postDelayed(() -> {
-            if (!closed && page != INTRO && content != null) {
-                View v = firstFocusableIn(content);
-                if (v != null) v.requestFocus();
-            }
-        }, 150L));
-        dialog.show();
-        if (w != null) {
-            android.util.DisplayMetrics dm = activity.getResources().getDisplayMetrics();
-            w.setLayout((int) (dm.widthPixels * 0.92f), (int) (dm.heightPixels * 0.88f));
-        }
-        // 内容自适应高度：短页面收成贴近内容的圆角卡片，长页面最高 90% 屏高再滚动，避免底部大片空白
-        content.getViewTreeObserver().addOnGlobalLayoutListener(this::fitWindowToContent);
-        content.postDelayed(this::fitWindowToContent, 80L);
+        overlay = OverlayScaffold.panel(activity, theme, root);
+        overlay.getDialog().setOnDismissListener(d -> {
+            if (closed) return;
+            closed = true; stopSampling(); worker.shutdownNow();
+            activity.onDiagnosticsClosed(this);
+            completeIntro();
+        });
+        // 目标焦点在 show 前就确定（首个可聚焦操作 / 导航），动画启动后下一帧一次性交付，禁止先默认后跳
+        View initial = firstFocusableIn(content);
+        if (initial == null) initial = root.findViewWithTag("nav_" + page);
+        overlay.show(initial);
         scheduleSample(0);
     }
 
-    private int lastFittedH = -1;
-
-    private void fitWindowToContent() {
-        if (closed || dialog == null || !dialog.isShowing() || content == null || root == null) return;
-        Window w = dialog.getWindow();
-        if (w == null) return;
-        int contentH = content.getHeight();
-        if (contentH <= 0) return;
-        android.util.DisplayMetrics dm = activity.getResources().getDisplayMetrics();
-        int maxH = (int) (dm.heightPixels * 0.90f), minH = dp(170);
-        int extra = 0;
-        for (int i = 0; i < root.getChildCount(); i++) {
-            View c = root.getChildAt(i);
-            if (c == scroll || c.getVisibility() != View.VISIBLE) continue;
-            int mt = 0, mb = 0;
-            ViewGroup.LayoutParams lp = c.getLayoutParams();
-            if (lp instanceof LinearLayout.LayoutParams) { mt = ((LinearLayout.LayoutParams) lp).topMargin; mb = ((LinearLayout.LayoutParams) lp).bottomMargin; }
-            extra += c.getHeight() + mt + mb;
-        }
-        int desired = Math.max(minH, Math.min(maxH, extra + root.getPaddingTop() + root.getPaddingBottom() + contentH + dp(26)));
-        if (Math.abs(desired - lastFittedH) < dp(2)) return;
-        lastFittedH = desired;
-        w.setLayout((int) (dm.widthPixels * 0.92f), desired);
+    private void closePanel() {
+        if (overlay != null && overlay.isShowing()) overlay.dismiss();
     }
 
     void pause() { active = false; stopSampling(); }
     void resume() { if (!closed) { active = true; scheduleSample(0); } }
-    void dismiss() { if (!closed) dialog.dismiss(); }
+    void dismiss() { if (!closed && overlay != null) overlay.dismiss(); }
 
     private void go(int next) {
         if (page == INTRO) completeIntro();
@@ -267,8 +234,6 @@ final class DiagnosticPanel {
         else if (page == CRASHES) renderCrashes();
         else if (page == USAGE) renderUsage();
         else renderSettings();
-        lastFittedH = -1;
-        if (content != null) content.postDelayed(this::fitWindowToContent, 90L);
     }
 
     private int pageTitle(int p) {
@@ -336,7 +301,8 @@ final class DiagnosticPanel {
         if (android.os.Build.VERSION.SDK_INT >= 26) b.setDefaultFocusHighlightEnabled(false);
         b.setPadding(dp(6), dp(DesignTokens.SM), dp(6), dp(DesignTokens.SM));
         b.setStateListAnimator(null);
-        final Drawable normalBg = selected ? selectedDrawable() : idleButtonBg();
+        final Drawable normalBg = selected ? selectedDrawable()
+                : boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, UiTokens.R_FULL, 1);
         final int normalText = selected ? theme.accent : theme.text;
         b.setTextColor(new android.content.res.ColorStateList(new int[][]{
                 new int[]{android.R.attr.state_focused},
@@ -346,7 +312,7 @@ final class DiagnosticPanel {
         if (selected) b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setBackground(normalBg);
         b.setOnFocusChangeListener((v, focus) -> {
-            v.setBackground(focus ? focusDrawable() : normalBg);
+            v.setBackground(focus ? focusDrawable(UiTokens.R_FULL) : normalBg);
             if (focus) scrollIntoView(v);
         });
         b.setOnTouchListener((v, e) -> {
@@ -380,6 +346,7 @@ final class DiagnosticPanel {
     // ---------------- OVERVIEW (简约总览：状态摘要 + 4 指标 + 快捷操作；细分功能已拆成独立二级入口) ----------------
     private void renderOverview() {
         statusBox = label("", DesignTokens.BODY_SP, theme.text);
+        statusBox.setMinHeight(dp(48));
         statusBox.setPadding(dp(DesignTokens.MD), dp(10), dp(DesignTokens.MD), dp(10));
         statusBox.setLineSpacing(dp(2), 1.05f);
         statusBox.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, 16, 1));
@@ -450,10 +417,12 @@ final class DiagnosticPanel {
         statRow.addView(c2, clp2);
         secStatus.addView(statRow);
         lastCleanBox = label(R.string.diag_empty, DesignTokens.SMALL_SP, theme.text);
+        lastCleanBox.setMinHeight(dp(46));
         lastCleanBox.setPadding(dp(8), dp(4), dp(8), dp(4));
         lastCleanBox.setLineSpacing(dp(2), 1.04f);
         secStatus.addView(lastCleanBox);
         trendBox = label("", DesignTokens.SMALL_SP, theme.text2);
+        trendBox.setMinHeight(dp(46));
         trendBox.setPadding(dp(8), dp(4), dp(8), dp(4));
         trendBox.setLineSpacing(dp(2), 1.04f);
         secStatus.addView(trendBox);
@@ -477,7 +446,7 @@ final class DiagnosticPanel {
     private LinearLayout sectionCard(int titleRes) {
         LinearLayout card = column();
         card.setPadding(dp(14), dp(10), dp(14), dp(10));
-        card.setBackground(boxBg(theme.card, theme.cardStroke, 22, 1));
+        card.setBackground(boxBg(theme.card, theme.cardStroke, UiTokens.R_LG, 1));
         LinearLayout head = row();
         View bar = new View(activity);
         bar.setBackground(round(theme.accent, 3));
@@ -519,7 +488,7 @@ final class DiagnosticPanel {
     private void insetify(TextView v) {
         v.setPadding(dp(12), dp(8), dp(12), dp(8));
         v.setLineSpacing(dp(2), 1.04f);
-        v.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, 12, 1));
+        v.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, UiTokens.R_SM, 1));
     }
 
     /** 统一空状态卡片：居中浅底提示（暂无记录 / 尚未扫描 / 未启用），不再是一行裸文本。 */
@@ -527,8 +496,21 @@ final class DiagnosticPanel {
         TextView v = label(textRes, DesignTokens.SMALL_SP, theme.text2);
         v.setGravity(Gravity.CENTER);
         v.setPadding(dp(12), dp(16), dp(12), dp(16));
-        v.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, 12, 1));
+        v.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, UiTokens.R_SM, 1));
         return v;
+    }
+
+    /** 固定高度内容槽：骨架屏 / 空状态 / 结果列表共用同一槽位，替换内容不改变容器尺寸（零布局跳动）。 */
+    private void addSlot(LinearLayout parent, int heightDp, View content) {
+        android.widget.FrameLayout box = new android.widget.FrameLayout(activity);
+        if (content != null) box.addView(content, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        parent.addView(box, new LinearLayout.LayoutParams(-1, dp(heightDp)));
+    }
+
+    private void showSkeleton(LinearLayout area, int heightDp, int rows) {
+        if (area == null) return;
+        area.removeAllViews();
+        addSlot(area, heightDp, new SkeletonView(activity, theme, rows));
     }
 
     private void inCard(LinearLayout card, View v, int topDp, int botDp) {
@@ -604,12 +586,14 @@ final class DiagnosticPanel {
         LinearLayout secRec = sectionCard(R.string.diag_sec_clean_records);
         lastCleanBox = label(R.string.diag_unavailable, DesignTokens.SMALL_SP, theme.text);
         insetify(lastCleanBox);
+        lastCleanBox.setMinHeight(dp(46));
         inCard(secRec, lastCleanBox, 2, 6);
         inCard(content, secRec, 0, 12);
 
         LinearLayout secTrend = sectionCard(R.string.diag_sec_trend_records);
         trendBox = label("", DesignTokens.SMALL_SP, theme.text);
         insetify(trendBox);
+        trendBox.setMinHeight(dp(58));
         inCard(secTrend, trendBox, 2, 6);
         inCard(content, secTrend, 0, 12);
 
@@ -653,6 +637,7 @@ final class DiagnosticPanel {
         // 当前状态
         statusBox = label("", DesignTokens.BODY_SP, theme.text);
         cardify(statusBox);
+        statusBox.setMinHeight(dp(56));
         content.addView(statusBox, new LinearLayout.LayoutParams(-1, -2));
 
         // 双路径开关
@@ -705,6 +690,7 @@ final class DiagnosticPanel {
         LinearLayout secCaps = sectionCard(R.string.diag_sec_caps);
         capsBox = label("", DesignTokens.SMALL_SP, theme.text2);
         insetify(capsBox);
+        capsBox.setMinHeight(dp(58));
         inCard(secCaps, capsBox, 2, 4);
         inCard(content, secCaps, 0, 12);
 
@@ -721,9 +707,11 @@ final class DiagnosticPanel {
                 button(R.string.diag_sim_recover, v -> runRemote("panel_do_sim_clear", "status.json", obj -> requestStatusRefresh(this::renderPathsStatus))));
         circuitBox = label("", DesignTokens.SMALL_SP, theme.text);
         insetify(circuitBox);
+        circuitBox.setMinHeight(dp(40));
         inCard(secSim, circuitBox, 6, 4);
         watchBox = label("", DesignTokens.SMALL_SP, theme.text);
         insetify(watchBox);
+        watchBox.setMinHeight(dp(40));
         inCard(secSim, watchBox, 4, 4);
         inCard(content, secSim, 0, 12);
 
@@ -731,6 +719,7 @@ final class DiagnosticPanel {
         LinearLayout secAudit = sectionCard(R.string.diag_sec_audit);
         auditBox = label("", DesignTokens.SMALL_SP, theme.text2);
         insetify(auditBox);
+        auditBox.setMinHeight(dp(60));
         inCard(secAudit, auditBox, 2, 4);
         inCard(content, secAudit, 0, 12);
 
@@ -826,7 +815,10 @@ final class DiagnosticPanel {
                 runRemote("panel_debloat_scan", "debloat.json", obj -> renderPage());
             }
         }), 2, 4);
-        addActionRowTo(sec, button(R.string.diag_debloat_scan, v -> runRemote("panel_debloat_scan", "debloat.json", obj -> renderDebloatResults(obj))),
+        addActionRowTo(sec, button(R.string.diag_debloat_scan, v -> {
+            showSkeleton(debloatExtra, 200, 5);
+            runRemote("panel_debloat_scan", "debloat.json", obj -> renderDebloatResults(obj));
+        }),
                 button(R.string.diag_gate_selfcheck, v -> runRemote("panel_debloat_gates", "gates.json", obj -> renderGateResults(obj))));
         addActionRowTo(sec, button(R.string.diag_debloat_deny, v -> showDenyEditor()),
                 button(R.string.diag_debloat_restore_all, v -> confirm(activity.getString(R.string.diag_debloat_restore_all),
@@ -843,6 +835,7 @@ final class DiagnosticPanel {
         inCard(sec, gateBox, 2, 4);
         debloatExtra = column();
         inCard(sec, debloatExtra, 2, 2);
+        addSlot(debloatExtra, 200, new SkeletonView(activity, theme, 5));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
         slp.setMargins(0, dp(4), 0, dp(8));
         content.addView(sec, slp);
@@ -895,7 +888,7 @@ final class DiagnosticPanel {
             }
         }
         if (list.isEmpty()) {
-            inCard(debloatExtra, emptyCard(R.string.diag_empty_debloat), 4, 4);
+            addSlot(debloatExtra, 200, emptyCard(R.string.diag_empty_debloat));
             return;
         }
         ListView lv = buildRowList(list.size(), new RowBinder() {
@@ -908,7 +901,7 @@ final class DiagnosticPanel {
                 return activity.getString(R.string.diag_item_state_fmt, d.label, d.pkg, state, last);
             }
         }, position -> showDebItemDetail(list.get(position), enabledFlag));
-        debloatExtra.addView(lv, new LinearLayout.LayoutParams(-1, dp(320)));
+        addSlot(debloatExtra, 200, lv);
     }
 
     private static final class DebItem {
@@ -959,21 +952,23 @@ final class DiagnosticPanel {
         content.addView(label(R.string.diag_profile_intro, DesignTokens.SMALL_SP, theme.text2));
         LinearLayout secProf = sectionCard(R.string.diag_sec_profile);
         inCard(secProf, button(R.string.diag_profile_scan, v -> {
+            Runnable scan = () -> {
+                showSkeleton(profilesArea, 220, 4);
+                runRemote("panel_profiles", "profiles.json", obj -> renderProfileResults(obj, null));
+            };
             if (!FeatureFlags.get(activity, FeatureFlags.APP_PROFILES)) {
                 confirm(activity.getString(R.string.diag_tab_profile),
                         activity.getString(R.string.diag_ff_high_risk_confirm, activity.getString(R.string.diag_profile_scan)),
                         activity.getString(R.string.diag_on), () -> {
                             FeatureFlags.set(activity, FeatureFlags.APP_PROFILES, true);
                             activity.sendCommandFromPanel("sync_backend");
-                            runRemote("panel_profiles", "profiles.json", obj -> renderProfileResults(obj, null));
+                            scan.run();
                         });
-            } else runRemote("panel_profiles", "profiles.json", obj -> renderProfileResults(obj, null));
+            } else scan.run();
         }), 2, 4);
         profilesArea = column();
         inCard(secProf, profilesArea, 2, 2);
-        TextView idleP = label(R.string.diag_scan_idle, DesignTokens.SMALL_SP, theme.text2);
-        insetify(idleP);
-        inCard(profilesArea, idleP, 4, 4);
+        addSlot(profilesArea, 220, emptyCard(R.string.diag_scan_idle));
         inCard(content, secProf, 4, 12);
 
         LinearLayout secSt = sectionCard(R.string.diag_sec_storage);
@@ -982,13 +977,12 @@ final class DiagnosticPanel {
                 FeatureFlags.set(activity, FeatureFlags.STORAGE_SCAN, true);
                 activity.sendCommandFromPanel("sync_backend");
             }
+            showSkeleton(storageArea, 180, 3);
             runRemote("panel_storage", "storage.json", obj -> renderProfileResults(null, obj));
         }), 2, 4);
         storageArea = column();
         inCard(secSt, storageArea, 2, 2);
-        TextView idleS = label(R.string.diag_scan_idle, DesignTokens.SMALL_SP, theme.text2);
-        insetify(idleS);
-        inCard(storageArea, idleS, 4, 4);
+        addSlot(storageArea, 180, emptyCard(R.string.diag_scan_idle));
         inCard(content, secSt, 0, 12);
     }
 
@@ -998,8 +992,8 @@ final class DiagnosticPanel {
             final JSONArray arr = prof.optJSONArray("items");
             final int n = arr == null ? 0 : arr.length();
             if (!prof.optBoolean("enabled") || n == 0) {
-                inCard(profilesArea, emptyCard(prof.optString("note", "").equals("feature_flag_off")
-                        ? R.string.diag_quick_flags_off : R.string.diag_empty_profiles), 4, 4);
+                addSlot(profilesArea, 220, emptyCard(prof.optString("note", "").equals("feature_flag_off")
+                        ? R.string.diag_quick_flags_off : R.string.diag_empty_profiles));
             } else {
                 ListView lv = buildRowList(n, position -> {
                     JSONObject p = arr.optJSONObject(position);
@@ -1022,7 +1016,7 @@ final class DiagnosticPanel {
                                     () -> runRemote("panel_bg_limit:" + pkg, "action.json", o -> showActionDialog(o))) : null,
                             null);
                 });
-                profilesArea.addView(lv, new LinearLayout.LayoutParams(-1, dp(300)));
+                addSlot(profilesArea, 220, lv);
             }
         }
         if (st != null && storageArea != null) {
@@ -1035,16 +1029,14 @@ final class DiagnosticPanel {
             final JSONArray arr = st.optJSONArray("items");
             final int n = arr == null ? 0 : arr.length();
             if (n == 0) {
-                inCard(storageArea, emptyCard(R.string.diag_empty_storage), 4, 4);
+                addSlot(storageArea, 180, emptyCard(R.string.diag_empty_storage));
             } else {
                 ListView lv = buildRowList(n, position -> {
                     JSONObject it = arr.optJSONObject(position);
                     return activity.getString(R.string.diag_storage_row_fmt, it.optString("label"),
                             it.optLong("cacheMiB"), it.optLong("dataMiB"), it.optLong("apkMiB"));
                 }, position -> { });
-                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, dp(260));
-                llp.setMargins(0, 4, 0, 4);
-                storageArea.addView(lv, llp);
+                addSlot(storageArea, 180, lv);
             }
         }
     }
@@ -1081,11 +1073,15 @@ final class DiagnosticPanel {
         inCard(content, secTherm, 0, 12);
 
         LinearLayout secLog = sectionCard(R.string.diag_sec_syslog);
-        inCard(secLog, button(R.string.diag_syslog_btn, v -> runRemote("panel_syslogs", "syslogs.json", obj -> renderSyslogs(obj))), 2, 4);
+        inCard(secLog, button(R.string.diag_syslog_btn, v -> {
+            showSkeleton(sysLogsArea, 160, 4);
+            runRemote("panel_syslogs", "syslogs.json", obj -> renderSyslogs(obj));
+        }), 2, 4);
         syslogLabel = label(R.string.diag_syslog_note, DesignTokens.SMALL_SP, theme.text2);
         insetify(syslogLabel);
         inCard(secLog, syslogLabel, 2, 4);
         sysLogsArea = column(); inCard(secLog, sysLogsArea, 2, 2);
+        addSlot(sysLogsArea, 160, emptyCard(R.string.diag_scan_idle));
         inCard(content, secLog, 0, 12);
 
         LinearLayout secAfr = sectionCard(R.string.diag_sec_afr);
@@ -1148,9 +1144,7 @@ final class DiagnosticPanel {
         JSONArray lines = obj.optJSONArray("lines");
         final int n = lines == null ? 0 : lines.length();
         if (n == 0) {
-            LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-1, -2);
-            ep.setMargins(0, dp(4), 0, dp(4));
-            sysLogsArea.addView(emptyCard(R.string.diag_empty_syslog), ep);
+            addSlot(sysLogsArea, 160, emptyCard(R.string.diag_empty_syslog));
             return;
         }
         final JSONArray finalLines = lines;
@@ -1159,7 +1153,7 @@ final class DiagnosticPanel {
             return activity.getString(R.string.diag_syslog_row_fmt,
                     l.optBoolean("within2m") ? activity.getString(R.string.diag_tag_after_clean) : "", l.optString("line"));
         }, position -> { });
-        sysLogsArea.addView(lv, new LinearLayout.LayoutParams(-1, dp(260)));
+        addSlot(sysLogsArea, 160, lv);
     }
 
     private void renderAfr(JSONObject obj) {
@@ -1173,17 +1167,17 @@ final class DiagnosticPanel {
             String cur = info.optString("afrMode", "0");
             LinearLayout box = column();
             box.addView(label(R.string.diag_afr_choose, DesignTokens.SMALL_SP, theme.text2));
-            final Dialog[] holder = new Dialog[1];
+            final OverlayScaffold[] holder = new OverlayScaffold[1];
             final Button[] first = new Button[1];
             for (int m = 0; m <= 2; m++) {
                 final int mode = m;
                 Button b = buttonText(activity.getString(R.string.diag_afr_mode_btn_fmt, m), v -> {
-                    if (holder[0] != null) holder[0].dismiss();
-                    confirm(activity.getString(R.string.diag_afr_set_entry),
+                    Runnable go = () -> confirm(activity.getString(R.string.diag_afr_set_entry),
                             activity.getString(R.string.diag_afr_set_confirm, mode, cur),
                             activity.getString(R.string.diag_confirm), () -> runRemote("panel_afr_set:" + mode, "action.json", o -> {
                                 showActionDialog(o); runRemote("panel_afr", "afr.json", this::renderAfr);
                             }));
+                    if (holder[0] != null) holder[0].dismiss(go); else go.run();
                 });
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(0, dp(4), 0, dp(4));
                 box.addView(b, lp);
@@ -1215,6 +1209,7 @@ final class DiagnosticPanel {
                 }))), 2, 4);
         LinearLayout list = column();
         inCard(sec, list, 2, 2);
+        addSlot(list, 150, new SkeletonView(activity, theme, 3));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
         slp.setMargins(0, dp(4), 0, dp(4));
         content.addView(sec, slp);
@@ -1223,16 +1218,23 @@ final class DiagnosticPanel {
             if (!files.isEmpty()) CrashJournal.markSeen(activity.getApplicationContext(), files.get(files.size() - 1).getName());
             main.post(() -> {
                 if (closed || page != CRASHES) return;
+                list.removeAllViews();
                 if (files.isEmpty()) {
-                    inCard(list, emptyCard(R.string.diag_empty_crashes), 4, 4);
+                    addSlot(list, 150, emptyCard(R.string.diag_empty_crashes));
+                    return;
                 }
+                LinearLayout rows = column();
                 for (int i = files.size() - 1; i >= 0; i--) {
                     final File f = files.get(i);
                     Button b = buttonText(activity.getString(R.string.diag_pair, activity.getString(R.string.diag_record),
                             DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(new Date(recordTime(f)))), v -> showRecord(f));
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(0, dp(3), 0, dp(3));
-                    list.addView(b, lp);
+                    rows.addView(b, lp);
                 }
+                ScrollView sv = new ScrollView(activity);
+                sv.setVerticalScrollBarEnabled(false);
+                sv.addView(rows);
+                addSlot(list, 150, sv);
             });
         });
     }
@@ -1287,29 +1289,34 @@ final class DiagnosticPanel {
             content.addView(sec, slp);
             return;
         }
-        content.addView(label(R.string.diag_usage_loading, DesignTokens.BODY_SP, theme.text2));
+        content.addView(label(R.string.diag_usage_note, DesignTokens.SMALL_SP, theme.text2));
+        final android.widget.FrameLayout slot = new android.widget.FrameLayout(activity);
+        slot.addView(new SkeletonView(activity, theme, 5), new android.widget.FrameLayout.LayoutParams(-1, -1));
+        LinearLayout.LayoutParams slotLp = new LinearLayout.LayoutParams(-1, dp(360));
+        slotLp.setMargins(0, dp(4), 0, dp(4));
+        content.addView(slot, slotLp);
+        Button off = button(R.string.diag_usage_disable, v -> {
+            preferences(activity).edit().putBoolean("usage", false).apply();
+            bannerMode = BANNER_INFO; bannerHoldUntil = 0L;
+            feedback("✓ " + activity.getString(R.string.diag_op_done_fmt, activity.getString(R.string.diag_usage_disable)));
+            renderPage();
+            content.post(() -> postFocusByTag("usage_toggle"));
+        });
+        off.setTag("usage_toggle");
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, -2);
+        olp.setMargins(0, dp(4), 0, dp(2));
+        content.addView(off, olp);
         final int token = generation;
         worker.execute(() -> {
             AppUsageReader.Result result = AppUsageReader.read(activity.getApplicationContext());
             main.post(() -> {
                 if (closed || page != USAGE || generation != token) return;
-                content.removeAllViews();
+                slot.removeAllViews();
                 if (!result.available || result.items.isEmpty()) {
-                    content.addView(emptyCard(result.available ? R.string.diag_empty_usage : R.string.diag_usage_unavailable));
-                    Button off = button(R.string.diag_usage_disable, v -> {
-                        preferences(activity).edit().putBoolean("usage", false).apply();
-                        bannerMode = BANNER_INFO; bannerHoldUntil = 0L;
-                        renderPage();
-                        content.post(() -> postFocusByTag("usage_toggle"));
-                    });
-                    off.setTag("usage_toggle");
-                    LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, -2);
-                    olp.setMargins(0, dp(8), 0, dp(2));
-                    content.addView(off, olp);
-                    off.post(off::requestFocus);
+                    TextView empty = emptyCard(result.available ? R.string.diag_empty_usage : R.string.diag_usage_unavailable);
+                    slot.addView(empty, new android.widget.FrameLayout.LayoutParams(-1, -1));
                     return;
                 }
-                content.addView(label(R.string.diag_usage_note, DesignTokens.SMALL_SP, theme.text2));
                 ListView list = buildRowList(result.items.size(), position -> {
                     AppUsageReader.Item item = result.items.get(position);
                     String date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(new Date(item.lastUsed));
@@ -1318,19 +1325,7 @@ final class DiagnosticPanel {
                     return activity.getString(review ? R.string.diag_usage_row_review : R.string.diag_usage_row,
                             review ? new Object[]{item.label, detail, activity.getString(R.string.diag_usage_review)} : new Object[]{item.label, detail});
                 }, position -> { });
-                content.addView(list, new LinearLayout.LayoutParams(-1, dp(420)));
-                Button off = button(R.string.diag_usage_disable, v -> {
-                    preferences(activity).edit().putBoolean("usage", false).apply();
-                    bannerMode = BANNER_INFO; bannerHoldUntil = 0L;
-                    feedback("✓ " + activity.getString(R.string.diag_op_done_fmt, activity.getString(R.string.diag_usage_disable)));
-                    renderPage();
-                    content.post(() -> postFocusByTag("usage_toggle"));
-                });
-                off.setTag("usage_toggle");
-                LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, -2);
-                olp.setMargins(0, dp(8), 0, dp(2));
-                content.addView(off, olp);
-                list.requestFocus();
+                slot.addView(list, new android.widget.FrameLayout.LayoutParams(-1, -1));
             });
         });
     }
@@ -1346,7 +1341,7 @@ final class DiagnosticPanel {
         });
         content.addView(next);
         next.post(next::requestFocus);
-        content.addView(button(R.string.diag_skip, v -> dialog.dismiss()));
+        content.addView(button(R.string.diag_skip, v -> closePanel()));
     }
 
     // ---------------- SETTINGS (grouped collapsible flags + local prefs + search) ----------------
@@ -1525,7 +1520,7 @@ final class DiagnosticPanel {
             fill = theme.accentSoft; stroke = mode == BANNER_LOADING ? theme.accentStroke : theme.accentSoft; fg = theme.accent;
         }
         statusBanner.setTextColor(fg);
-        statusBanner.setBackground(boxBg(fill, stroke, 14, 1));
+        statusBanner.setBackground(boxBg(fill, stroke, UiTokens.R_SM, 1));
     }
 
     /** 统一的一行内联反馈：顶部提示条 + 短暂 toast，任何功能触发后都不会“静默”。 */
@@ -1700,11 +1695,11 @@ final class DiagnosticPanel {
     /**
      * 统一样式的 iOS 确认 / 结果弹窗：委托 IosDialog，面板内确认、输入、详情与导出完成共用同一视觉。
      */
-    private Dialog buildDialog(String title, String msg, View content, String okLabel, String cancelLabel, Runnable onOk, Runnable onCancel) {
+    private OverlayScaffold buildDialog(String title, String msg, View content, String okLabel, String cancelLabel, Runnable onOk, Runnable onCancel) {
         return IosDialog.show(activity, title, msg, content, okLabel, cancelLabel, onOk, onCancel);
     }
 
-    private Dialog buildDialog(String title, String msg, View content, String okLabel, String cancelLabel, Runnable onOk, Runnable onCancel, View focusTarget) {
+    private OverlayScaffold buildDialog(String title, String msg, View content, String okLabel, String cancelLabel, Runnable onOk, Runnable onCancel, View focusTarget) {
         return IosDialog.show(activity, title, msg, content, okLabel, cancelLabel, onOk, onCancel, focusTarget);
     }
 
@@ -1744,7 +1739,7 @@ final class DiagnosticPanel {
         row.setFocusable(true); row.setClickable(true);
         if (android.os.Build.VERSION.SDK_INT >= 26) row.setDefaultFocusHighlightEnabled(false);
         row.setBackground(rowBackground());
-        row.setOnFocusChangeListener((v, f) -> { scrollIntoView(v); if (f) { v.setBackground(focusDrawable()); } else { v.setBackground(rowBackground()); } });
+        row.setOnFocusChangeListener((v, f) -> { scrollIntoView(v); if (f) { v.setBackground(focusDrawable(CARD_R)); } else { v.setBackground(rowBackground()); } });
         return row;
     }
 
@@ -1839,24 +1834,24 @@ final class DiagnosticPanel {
     private StateListDrawable rowBackground() {
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_pressed}, round(theme.accentPress, CARD_R));
-        states.addState(new int[]{android.R.attr.state_focused}, focusDrawable());
+        states.addState(new int[]{android.R.attr.state_focused}, focusDrawable(CARD_R));
         states.addState(new int[]{}, round(theme.card, CARD_R));
         return states;
     }
 
-    /** tvOS / iOS systemBlue 焦点胶囊：实心强调色 + 细高光描边（单层 GradientDrawable，避免 LayerDrawable 在 Button 背景上丢失圆角）。 */
-    private android.graphics.drawable.Drawable focusDrawable() {
-        return boxBg(theme.accent, theme.light ? 0x66FFFFFF : 0x33FFFFFF, DesignTokens.PILL_RADIUS, glowEnabled ? 2 : 1);
+    /** 焦点态：R-SM 按钮 / R-MD 列表行 / R-FULL 筛选 Chip 共用的强调色焦点形状（圆角由调用方 Token 决定）。 */
+    private Drawable focusDrawable(int radiusDp) {
+        return boxBg(theme.accent, theme.light ? 0x66FFFFFF : 0x33FFFFFF, radiusDp, glowEnabled ? 2 : 1);
     }
 
-    /** 非聚焦态胶囊背景（与 focusDrawable 成对切换，保证两种状态圆角一致）。 */
+    /** 非聚焦态常规按钮背景（R-SM 小控件圆角，不再使用全胶囊）。 */
     private GradientDrawable idleButtonBg() {
-        return boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, DesignTokens.PILL_RADIUS, 1);
+        return boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, UiTokens.R_SM, 1);
     }
 
-    /** 选中态胶囊（页签/开关）：跟随主题的浅蓝填充 + 蓝色描边。 */
+    /** 选中态 Chip：R-FULL 仅用于导航筛选 Chip / 状态胶囊。 */
     private GradientDrawable selectedDrawable() {
-        GradientDrawable sel = round(theme.accentSoft, DesignTokens.PILL_RADIUS);
+        GradientDrawable sel = round(theme.accentSoft, UiTokens.R_FULL);
         sel.setStroke(dp(1), theme.accent);
         return sel;
     }
@@ -1867,7 +1862,7 @@ final class DiagnosticPanel {
         et.setHintTextColor(theme.text2);
         et.setTextSize(DesignTokens.BODY_SP);
         et.setPadding(dp(14), dp(10), dp(14), dp(10));
-        et.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, 14, 1));
+        et.setBackground(boxBg(theme.inset, theme.glass ? theme.cardStroke : theme.sep, UiTokens.R_SM, 1));
     }
 
     private Button button(int text, View.OnClickListener listener) { return buttonText(activity.getString(text), listener); }
@@ -1882,7 +1877,7 @@ final class DiagnosticPanel {
         b.setStateListAnimator(null);
         b.setBackground(idleButtonBg());
         b.setOnFocusChangeListener((v, focus) -> {
-            v.setBackground(focus ? focusDrawable() : idleButtonBg());
+            v.setBackground(focus ? focusDrawable(UiTokens.R_SM) : idleButtonBg());
             // 面板按钮不做聚焦放大：父容器裁剪会切掉胶囊圆角；聚焦态以整颗 systemBlue 胶囊表达
             v.setScaleX(1f); v.setScaleY(1f);
             if (focus) scrollIntoView(v);

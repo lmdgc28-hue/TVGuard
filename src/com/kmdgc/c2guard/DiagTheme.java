@@ -82,12 +82,24 @@ final class DiagTheme {
         }
     }
 
-    /** 面板整页背景：与主界面暖沙壁纸同调的圆角大卡片，并带极轻外投影。 */
+    /** 面板整页背景：R-XL 圆角大卡片（32dp），与主界面暖沙壁纸同调。 */
     GradientDrawable pageBackground(Context ctx) {
         GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{pageTop, pageBottom});
-        d.setCornerRadius(DesignTokens.dp(ctx, 30));
+        d.setCornerRadius(DesignTokens.dp(ctx, UiTokens.R_XL));
         d.setStroke(DesignTokens.dp(ctx, 1), light ? 0x80FFFFFF : 0x22FFFFFF);
         return d;
     }
+
+    /** OverlayScaffold 统一容器背景：panel=R-XL 整页渐变；modal=R-XL 表面卡片（玻璃/扁平主题一致）。 */
+    GradientDrawable modalBackground(Context ctx, boolean panel) {
+        if (panel) return pageBackground(ctx);
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{glass ? card : (light ? 0xFFFFFDF9 : 0xFF161E2B), glass ? cardBottom() : (light ? 0xFFF8F1E7 : 0xFF101722)});
+        d.setCornerRadius(DesignTokens.dp(ctx, UiTokens.R_XL));
+        d.setStroke(DesignTokens.dp(ctx, 1), light ? 0x66FFFFFF : 0x26FFFFFF);
+        return d;
+    }
+
+    private int cardBottom() { return light ? 0xF2FFFBF5 : 0xE6141B28; }
 }
