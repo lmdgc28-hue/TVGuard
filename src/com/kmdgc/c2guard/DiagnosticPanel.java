@@ -71,7 +71,6 @@ final class DiagnosticPanel {
 
     private final MainActivity activity;
     private final boolean reducedMotion;
-    private OverlayScaffold overlay;
     private static final int CARD_R = UiTokens.R_MD;
     private DiagTheme theme;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -94,7 +93,28 @@ final class DiagnosticPanel {
     private static final int DIAG_FONT_LEVEL = 2;
     private FrameLayout root, pageHost;
     private View currentPageView;
-    private Runnable pageAnimRunner;
+    private Runnable pageAnimRunner, pageAnimCleanup, openAnimRunner, closeAnimRunner, prewarmRunner;
+    private boolean closing;
+    private android.graphics.drawable.BitmapDrawable backdropDrawable;
+    private static final int PAGE_CACHE_MAX = 24;
+    /** 已构建页面缓存：切换二三级菜单时直接复用视图树，不在动画起点临时 inflate 整页导致等待/掉帧。 */
+    private static final class PageEntry {
+        String route;
+        View view, backBtn;
+        LinearLayout content, headerBar;
+        TextView headerTitle, headerMeta, statusBanner;
+        ScrollView scroll;
+        int titleRes, count;
+        java.util.List<Runnable> updaters;
+        TextView statusBox, lastCleanBox, trendBox, capsBox, circuitBox, watchBox, auditBox;
+        TextView debloatSummary, dnsLabel, afrLabel, thermalLabel, netLabel, syslogLabel, gateBox, gateSummaryBox, watchSummaryBox, thermal;
+        LinearLayout groups, usageArea, debloatExtra, profilesArea, storageArea, sysLogsArea;
+        Button rootMasterBtn, rootFallbackBtn, readOnlyBtn;
+        TextView[] metricValues;
+        Sparkline[] charts;
+    }
+    private final java.util.LinkedHashMap<String, PageEntry> pageCache = new java.util.LinkedHashMap<>(16, 0.75f, true);
+    private PageEntry activeEntry;
     private LinearLayout content, groups, usageArea;
     private ScrollView scroll;
     private TextView headerTitle;
@@ -114,7 +134,7 @@ final class DiagnosticPanel {
     private View backBtn;
     private TextView headerMeta;
     private final java.util.ArrayDeque<String> backStack = new java.util.ArrayDeque<>();
-    private final java.util.List<Runnable> routeStatusUpdaters = new java.util.ArrayList<>();
+    private java.util.List<Runnable> routeStatusUpdaters = new java.util.ArrayList<>();
     private String route = "hub";
     private int currentTitleRes, currentCount;
 
@@ -137,45 +157,124 @@ final class DiagnosticPanel {
     }
 
     void show() {
-        root = new FrameLayout(activity);
         theme = DiagTheme.resolve(activity);
-        root.setBackgroundColor(android.graphics.Color.TRANSPARENT);
-        root.setPadding(dp(UiTokens.SP5), dp(UiTokens.SP4), dp(UiTokens.SP5), dp(UiTokens.SP4));
+        buildBackdrop();
+        root = new FrameLayout(activity);
+        root.setBackground(backdropDrawable);
         pageHost = new FrameLayout(activity);
         root.addView(pageHost, new FrameLayout.LayoutParams(-1, -1));
-        // 首帧前先用上次落盘的状态填充各行/脚注：进入诊断中心时页面已是完整内容，不再先显示「—」再跳成真实值，
-        // 也不会因为底部状态脚注从空变多行而在入场动画后发生一次布局跳动。
+        // 首帧前先用上次落盘的状态填充各行/脚注：进入诊断中心时页面已是完整内容
         if (lastStatus == null) lastStatus = readCachedStatus();
-        View firstPage = buildPage();
-        pageHost.addView(firstPage, new FrameLayout.LayoutParams(-1, -1));
-        currentPageView = firstPage;
-        overlay = OverlayScaffold.panel(activity, theme, root);
-        overlay.setBackInterceptor(this::goBack);
-        overlay.getDialog().setOnDismissListener(d -> {
-            if (closed) return;
-            closed = true; stopSampling(); worker.shutdownNow();
-            cancelPageAnimator();
-            activity.onDiagnosticsClosed(this);
-            completeIntro();
-        });
-        // 目标焦点在 show 前就确定（首个可聚焦行/按钮），动画启动后下一帧一次性交付，禁止先默认后跳
-        View initial = firstFocusableIn(content);
-        if (initial == null) initial = root.findViewWithTag("nav_" + page);
-        overlay.show(initial);
+        PageEntry first = buildEntry(route);
+        pageCache.put(route, first);
+        activateEntry(first);
+        pageHost.addView(first.view, new FrameLayout.LayoutParams(-1, -1));
+        // 与设置中心一致：直接作为全屏页面挂在 Activity 内容容器上（非模态小卡片、无半透明遮罩缩放淡入）
+        activity.attachFullScreenView(root);
+        active = true;
+        startEntryTransition();
     }
 
+    /** 全屏背景：壁纸背景 + 与设置中心二三级页一致的磨砂 veil，烘焙成不透明位图供每页作背景（切页滑入时两页不叠影、纯 GPU 平移）。 */
+    private void buildBackdrop() {
+        android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(1280, 720, android.graphics.Bitmap.Config.ARGB_8888);
+        bmp.setHasAlpha(false);
+        Canvas bc = new Canvas(bmp);
+        bc.drawColor(theme.light ? 0xFFF4F5F8 : 0xFF161B24);
+        try {
+            activity.paletteInstance().drawBackground(bc, 0f, 0f);
+        } catch (Throwable ignored) {}
+        bc.drawColor(theme.glass ? (theme.light ? 0x66F8F6FC : 0x60141821) : (theme.light ? 0xC8F2F2F7 : 0xC8141821));
+        backdropDrawable = new android.graphics.drawable.BitmapDrawable(activity.getResources(), bmp);
+        backdropDrawable.setTargetDensity(activity.getResources().getDisplayMetrics().densityDpi);
+    }
+
+    private void startEntryTransition() {
+        final View home = activity.dashboardContentView();
+        final int sw = activity.getResources().getDisplayMetrics().widthPixels;
+        View initial = firstFocusableIn(content);
+        if (!motionReduced() && home != null && sw > 0) {
+            final float parallax = sw * (340f / 1280f);
+            home.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            root.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            home.setTranslationX(0f);
+            root.setTranslationX(sw);
+            final long startNs = System.nanoTime();
+            final Runnable runner = new Runnable() {
+                @Override public void run() {
+                    if (openAnimRunner != this) return;
+                    if (closed) { openAnimRunner = null; return; }
+                    float t = Math.min(1f, (System.nanoTime() - startNs) / 1000000f / (float) UiTokens.MOTION_SLIDE_MS);
+                    float ease = 1f - (1f - t) * (1f - t) * (1f - t);
+                    home.setTranslationX(-parallax * ease);
+                    root.setTranslationX((1f - ease) * sw);
+                    if (t < 1f) root.postOnAnimation(this);
+                    else {
+                        openAnimRunner = null;
+                        home.setTranslationX(-parallax);
+                        home.setLayerType(View.LAYER_TYPE_NONE, null);
+                        root.setTranslationX(0f);
+                        root.setLayerType(View.LAYER_TYPE_NONE, null);
+                        deliverInitialFocus();
+                        prewarmHubPages();
+                    }
+                }
+            };
+            openAnimRunner = runner;
+            root.postOnAnimation(runner);
+        } else {
+            if (home != null) home.setTranslationX(0f);
+            root.setTranslationX(0f);
+            deliverInitialFocus();
+            prewarmHubPages();
+        }
+    }
+
+    private void deliverInitialFocus() {
+        if (closed || closing) return;
+        root.post(() -> {
+            if (closed || closing || root.isInTouchMode()) return;
+            View v = activeEntry != null ? firstFocusableIn(activeEntry.content) : null;
+            if (v != null) v.requestFocus();
+        });
+    }
+
+    /** 首屏入场结束后按帧预热 Hub 的 6 个二级页到缓存（每次只建一页、不改当前页面视图），之后进入二三级不再等待构建。 */
+    private void prewarmHubPages() {
+        final String[] routes = {
+                R_QUICK, R_PATHS, R_HEALTH, R_CRASH, R_APPS, R_DEBLOAT,
+                R_QUICK_REC, R_PATHS_CAPS, R_HEALTH_NET, R_HEALTH_THERM, R_HEALTH_AFR,
+                R_CRASH_LIST, R_APPS_PROFILES, R_APPS_STORAGE, R_DEBLOAT_LIST
+        };
+        prewarmRunner = new Runnable() {
+            int idx = 0;
+            @Override public void run() {
+                if (closed || closing || prewarmRunner != this) return;
+                while (idx < routes.length && pageCache.containsKey(routes[idx])) idx++;
+                if (idx >= routes.length) { prewarmRunner = null; return; }
+                String r = routes[idx++];
+                PageEntry keep = activeEntry;
+                PageEntry built = buildEntry(r);
+                pageCache.put(r, built);
+                if (keep != null) activateEntry(keep);
+                trimCache();
+                main.postDelayed(this, 120L);
+            }
+        };
+        main.postDelayed(prewarmRunner, 120L);
+    }
     /** 每页自带顶栏 / 提示条 / 滚动区，切页时旧页与新页可同时参与同一套推入滑出过渡（与设置中心一致）。 */
     private View createPageView() {
         headerBar = row();
         headerBar.setPadding(0, 0, 0, dp(UiTokens.SP2));
         // 固定最小高度 = 返回钮高度 + 顶栏下边距，避免切到二/三级页时动态 addView 改变顶栏高度、
         // 把标题与下方内容整体挤动（高密度手机屏上 dp(42) 返回钮明显高于标题行高，表现最明显）。
-        headerBar.setMinimumHeight(dp(50));
-        // 返回钮常驻布局（总页仅 INVISIBLE 占位）：标题起始 X 与顶栏高度在所有层级保持一致。
+        headerBar.setMinimumHeight(px(54f));
+        // 返回钮常驻布局：所有层级恒显（Hub 上点击/按返回直接 Pop 回主页），尺寸用 canvas 尺度保证全屏下比例正常。
         backBtn = backCircleButton(v -> { clickSound(); goBack(); });
-        LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        backLp.setMargins(0, 0, dp(10), 0);
-        backBtn.setVisibility(View.INVISIBLE);
+        LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(px(46f), px(46f));
+        backLp.setMargins(0, 0, px(10f), 0);
+        backBtn.setVisibility(View.VISIBLE);
         headerBar.addView(backBtn, backLp);
         headerTitle = new FontWidgets.Label(activity, DIAG_FONT_LEVEL, UiTokens.FS_TITLE, theme.text, 2);
         headerTitle.setIncludeFontPadding(false);
@@ -204,6 +303,9 @@ final class DiagnosticPanel {
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
 
         LinearLayout page = column();
+        page.setBackground(backdropDrawable);
+        int padX = px(theme.glass ? 84f : 60f);
+        page.setPadding(padX, dp(UiTokens.SP2), padX, dp(UiTokens.SP2));
         page.addView(headerBar, new LinearLayout.LayoutParams(-1, -2));
         page.addView(statusBanner, blp2);
         page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -215,13 +317,79 @@ final class DiagnosticPanel {
     private void clickSound() { if (prefs().soundOn) activity.getWindow().getDecorView().playSoundEffect(android.view.SoundEffectConstants.CLICK); }
     private AppSettings prefs() { return new AppSettings(activity); }
 
+    /** 用户在根页按返回或点「关闭」：与设置中心一致的 Pop 全屏推回主页动画（240ms 真实计时），结束后清理。 */
     private void closePanel() {
-        if (overlay != null && overlay.isShowing()) overlay.dismiss();
+        if (closed || closing) return;
+        closing = true;
+        openAnimRunner = null;
+        prewarmRunner = null;
+        cancelPageAnimator();
+        stopSampling();
+        final View home = activity.dashboardContentView();
+        final int sw = activity.getResources().getDisplayMetrics().widthPixels;
+        if (motionReduced() || sw <= 0 || root == null || !root.isAttachedToWindow()) {
+            finishClose();
+            return;
+        }
+        final float parallax = sw * (340f / 1280f);
+        home.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        root.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        home.setTranslationX(-parallax);
+        root.setTranslationX(0f);
+        final long startNs = System.nanoTime();
+        final Runnable runner = new Runnable() {
+            @Override public void run() {
+                if (closeAnimRunner != this) return;
+                float t = Math.min(1f, (System.nanoTime() - startNs) / 1000000f / (float) UiTokens.MOTION_SLIDE_MS);
+                float ease = 1f - (1f - t) * (1f - t) * (1f - t);
+                home.setTranslationX(-parallax * (1f - ease));
+                root.setTranslationX(ease * sw);
+                if (t < 1f) root.postOnAnimation(this);
+                else { closeAnimRunner = null; finishClose(); }
+            }
+        };
+        closeAnimRunner = runner;
+        root.postOnAnimation(runner);
+    }
+
+    private void finishClose() {
+        if (closed) return;
+        closed = true;
+        closing = true;
+        openAnimRunner = null;
+        closeAnimRunner = null;
+        prewarmRunner = null;
+        pageAnimRunner = null;
+        pageAnimCleanup = null;
+        main.removeCallbacks(prewarmRunner);
+        View home = activity.dashboardContentView();
+        if (home != null) {
+            home.setLayerType(View.LAYER_TYPE_NONE, null);
+            home.setTranslationX(0f);
+        }
+        if (root != null) {
+            root.setLayerType(View.LAYER_TYPE_NONE, null);
+            root.setTranslationX(0f);
+        }
+        if (pageHost != null) pageHost.removeAllViews();
+        pageCache.clear();
+        activity.detachFullScreenView(root);
+        stopSampling();
+        try { worker.shutdownNow(); } catch (Throwable ignored) {}
+        activity.onDiagnosticsClosed(this);
+        completeIntro();
     }
 
     void pause() { active = false; stopSampling(); }
-    void resume() { if (!closed) { active = true; requestStatusRefresh(null); } }
-    void dismiss() { cancelPageAnimator(); if (!closed && overlay != null) overlay.dismiss(); }
+    void resume() { if (!closed && !closing) { active = true; requestStatusRefresh(null); } }
+    void dismiss() { finishClose(); }
+
+    /** MainActivity 接管系统返回键：先弹栈回上级诊断页，已在 Hub 则 Pop 回主页。 */
+    boolean handleBackPressed() {
+        if (closed) return false;
+        if (closing) return true;
+        return goBack();
+    }
 
     private void postFocusContentFirst() {
         // 触屏手机（touch mode）不需要程序性抢焦点；否则 ScrollView 会为聚焦首个可点行二次滚动，切页看起来跳一下。
@@ -308,20 +476,62 @@ final class DiagnosticPanel {
     private void renderPage() { renderCurrent(); }
 
     private void renderCurrent() {
-        if (pageHost == null) return;
-        View page = buildPage();
-        swapPage(page);
+        if (pageHost == null || closed) return;
+        cancelPageAnimator();
+        PageEntry en = buildEntry(route);
+        pageCache.remove(route);
+        pageCache.put(route, en);
+        activateEntry(en);
+        if (pageHost != null) {
+            for (int i = pageHost.getChildCount() - 1; i >= 0; i--) {
+                View c = pageHost.getChildAt(i);
+                if (c != en.view) { pageHost.removeViewAt(i); c.setLayerType(View.LAYER_TYPE_NONE, null); }
+            }
+            if (en.view.getParent() != pageHost) pageHost.addView(en.view, new FrameLayout.LayoutParams(-1, -1));
+        }
+        en.view.setLayerType(View.LAYER_TYPE_NONE, null);
+        en.view.setTranslationX(0f);
+        currentPageView = en.view;
     }
 
-    /** 构建当前 route 的完整一页（新建独立的 header/status/scroll 视图树，不破坏仍在过渡的旧页）。 */
-    private View buildPage() {
+    private void activateEntry(PageEntry e) {
+        route = e.route;
+        page = pageOfRoute(e.route);
+        currentTitleRes = e.titleRes;
+        currentCount = e.count;
+        content = e.content;
+        headerBar = e.headerBar;
+        headerTitle = e.headerTitle;
+        headerMeta = e.headerMeta;
+        statusBanner = e.statusBanner;
+        backBtn = e.backBtn;
+        scroll = e.scroll;
+        routeStatusUpdaters = e.updaters;
+        statusBox = e.statusBox; lastCleanBox = e.lastCleanBox; trendBox = e.trendBox; capsBox = e.capsBox;
+        circuitBox = e.circuitBox; watchBox = e.watchBox; auditBox = e.auditBox;
+        debloatSummary = e.debloatSummary; dnsLabel = e.dnsLabel; afrLabel = e.afrLabel;
+        thermalLabel = e.thermalLabel; netLabel = e.netLabel; syslogLabel = e.syslogLabel; gateBox = e.gateBox;
+        gateSummaryBox = e.gateSummaryBox; watchSummaryBox = e.watchSummaryBox; thermal = e.thermal;
+        groups = e.groups; usageArea = e.usageArea; debloatExtra = e.debloatExtra;
+        profilesArea = e.profilesArea; storageArea = e.storageArea; sysLogsArea = e.sysLogsArea;
+        rootMasterBtn = e.rootMasterBtn; rootFallbackBtn = e.rootFallbackBtn; readOnlyBtn = e.readOnlyBtn;
+        for (int i = 0; i < 4; i++) { metricValues[i] = e.metricValues[i]; charts[i] = e.charts[i]; }
+        activeEntry = e;
+        currentPageView = e.view;
+    }
+
+    /** 构建某 route 的完整页面视图并封装为可缓存的 PageEntry（不改当前已挂载页面的视图）。 */
+    private PageEntry buildEntry(String r) {
+        String prevRoute = route;
+        route = r;
+        page = pageOfRoute(r);
         theme = DiagTheme.resolve(activity);
+        routeStatusUpdaters = new java.util.ArrayList<>();
         View pageView = createPageView();
-        routeStatusUpdaters.clear();
         resetPageRefs();
         if (statusBanner != null) setBannerStyled("", BANNER_INFO, 0L);
         glowEnabled = FeatureFlags.get(activity, FeatureFlags.FOCUS_GLOW);
-        switch (route) {
+        switch (r) {
             case R_QUICK: renderQuickRoot(); break;
             case R_QUICK_REC: renderQuickRecords(); break;
             case R_PATHS: renderPathsRoot(); break;
@@ -341,124 +551,152 @@ final class DiagnosticPanel {
             default: renderHub(); break;
         }
         updateHeader();
-        return pageView;
+        PageEntry e = new PageEntry();
+        e.route = r; e.view = pageView; e.content = content; e.headerBar = headerBar;
+        e.headerTitle = headerTitle; e.headerMeta = headerMeta; e.statusBanner = statusBanner;
+        e.backBtn = backBtn; e.scroll = scroll; e.titleRes = currentTitleRes; e.count = currentCount;
+        e.updaters = routeStatusUpdaters;
+        e.statusBox = statusBox; e.lastCleanBox = lastCleanBox; e.trendBox = trendBox; e.capsBox = capsBox;
+        e.circuitBox = circuitBox; e.watchBox = watchBox; e.auditBox = auditBox;
+        e.debloatSummary = debloatSummary; e.dnsLabel = dnsLabel; e.afrLabel = afrLabel;
+        e.thermalLabel = thermalLabel; e.netLabel = netLabel; e.syslogLabel = syslogLabel; e.gateBox = gateBox;
+        e.gateSummaryBox = gateSummaryBox; e.watchSummaryBox = watchSummaryBox; e.thermal = thermal;
+        e.groups = groups; e.usageArea = usageArea; e.debloatExtra = debloatExtra;
+        e.profilesArea = profilesArea; e.storageArea = storageArea; e.sysLogsArea = sysLogsArea;
+        e.rootMasterBtn = rootMasterBtn; e.rootFallbackBtn = rootFallbackBtn; e.readOnlyBtn = readOnlyBtn;
+        e.metricValues = metricValues.clone(); e.charts = charts.clone();
+        route = prevRoute;
+        return e;
     }
 
-    /** 原地替换当前页（动作完成刷新、较剪纸主题等非导航场景）：无过渡动画。 */
-    private void swapPage(View page) {
-        cancelPageAnimator();
-        if (pageHost != null) {
-            for (int i = pageHost.getChildCount() - 1; i >= 0; i--) {
-                View c = pageHost.getChildAt(i);
-                if (c != page) {
-                    c.animate().cancel();
-                    c.setLayerType(View.LAYER_TYPE_NONE, null);
-                    c.setTranslationX(0f);
-                    c.setClipBounds(null);
-                    pageHost.removeViewAt(i);
-                }
+    private void refreshEntryValues(PageEntry e) {
+        if (e == null || lastStatus == null) return;
+        for (Runnable r : e.updaters) { try { r.run(); } catch (Throwable ignored) {} }
+    }
+
+    private void trimCache() {
+        while (pageCache.size() > PAGE_CACHE_MAX) {
+            java.util.Iterator<java.util.Map.Entry<String, PageEntry>> it = pageCache.entrySet().iterator();
+            boolean removed = false;
+            while (it.hasNext()) {
+                PageEntry e = it.next().getValue();
+                if (e != activeEntry && (e.view.getParent() == null)) { it.remove(); removed = true; break; }
             }
-            if (page.getParent() != pageHost) pageHost.addView(page, new FrameLayout.LayoutParams(-1, -1));
+            if (!removed) break;
         }
-        page.setLayerType(View.LAYER_TYPE_NONE, null);
-        page.setTranslationX(0f);
-        page.setClipBounds(null);
-        currentPageView = page;
     }
 
     /**
-     * 与设置中心完全一致的 iOS Push / Pop 过渡：240ms、线性进度 + easeOutCubic（1-(1-t)^3），
-     * 旧页左移 340/1280 同步视差、新页从右侧整屏滑入（pop 相反：父页从左侧 340/1280 视差回位、当前页滑出右侧）。
-     * 原生页背景透明，因此用 setClipBounds 在分界处裁掉被遮挡的一侧，保证新旧两页内容不重叠；
-     * 两页均为实时 View 而非位图，4K 屏上不会出现过渡末帧清晰度突变的跳变。
+     * 与设置中心 Canvas 完全一致的 iOS Push / Pop 过渡：240ms 真实纳秒计时 + easeOutCubic（1-(1-t)^3），
+     * push：旧页左移 340/1280 视差，新页从右侧整屏滑入并在上层覆盖；pop：目标父页在左下侧视差回位，旧页向右滑出并在上层。
+     * 页面背景为不透明烘焙磨砂壁纸底，只改 translationX（不动 setClipBounds），配合过渡期间 HARDWARE layer，
+     * 硬件层无需重绘、纯 GPU 合成位移；页面视图本身走缓存复用，进入/返回二三级不再临时构建视图树。
      */
     private void renderCurrentAnimated(int dir) {
-        if (pageHost == null || currentPageView == null || motionReduced() || pageHost.getWidth() <= 0 || pageHost.getHeight() <= 0) {
-            renderCurrent();
+        final PageEntry oldEntry = activeEntry;
+        final PageEntry target = pageCache.get(route);
+        PageEntry use = target != null ? target : buildEntry(route);
+        if (target == null) { pageCache.put(route, use); trimCache(); }
+        activateEntry(use);
+        refreshEntryValues(use);
+        if (pageHost == null || closed) return;
+
+        if (oldEntry == null || oldEntry.view == use.view || motionReduced()
+                || pageHost.getWidth() <= 0 || pageHost.getHeight() <= 0) {
+            cancelPageAnimator();
+            for (int i = pageHost.getChildCount() - 1; i >= 0; i--) {
+                View c = pageHost.getChildAt(i);
+                if (c != use.view) { pageHost.removeViewAt(i); c.setLayerType(View.LAYER_TYPE_NONE, null); }
+            }
+            if (use.view.getParent() != pageHost) pageHost.addView(use.view, new FrameLayout.LayoutParams(-1, -1));
+            use.view.setLayerType(View.LAYER_TYPE_NONE, null);
+            use.view.setTranslationX(0f);
+            postFocusContentFirst();
             return;
         }
+
         cancelPageAnimator();
+        final View oldPage = oldEntry.view;
+        final View newPage = use.view;
+        if (oldPage.getParent() != pageHost) pageHost.addView(oldPage, 0, new FrameLayout.LayoutParams(-1, -1));
+        if (newPage.getParent() != pageHost) pageHost.addView(newPage, new FrameLayout.LayoutParams(-1, -1));
+        // 清理 pageHost 里可能残留的其他页（先 detach 再关图层，避免触发在屏整页重绘）
         for (int i = pageHost.getChildCount() - 1; i >= 0; i--) {
             View c = pageHost.getChildAt(i);
-            if (c != currentPageView) {
-                c.animate().cancel();
-                c.setLayerType(View.LAYER_TYPE_NONE, null);
-                pageHost.removeViewAt(i);
-            }
+            if (c != oldPage && c != newPage) { pageHost.removeViewAt(i); c.setLayerType(View.LAYER_TYPE_NONE, null); }
         }
-        final View oldPage = currentPageView;
-        oldPage.animate().cancel();
-        oldPage.setTranslationX(0f);
-        oldPage.setClipBounds(null);
         oldPage.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-        final int w = pageHost.getWidth(), h = pageHost.getHeight();
-        final View newPage = buildPage();
-        pageHost.addView(newPage, new FrameLayout.LayoutParams(-1, -1));
         newPage.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-        currentPageView = newPage;
+        // 与设置中心 Canvas 绘制顺序一致：push 新页盖在旧页上，pop 旧页盖在目标父页上
+        if (dir > 0) pageHost.bringChildToFront(newPage);
+        else pageHost.bringChildToFront(oldPage);
+
+        final int w = pageHost.getWidth();
         final float parallax = w * (340f / 1280f);
-        applyPageSlideFrame(dir, 0f, w, h, parallax, oldPage, newPage);
-        // 设置中心的切页动画不随系统 animator_duration_scale 缩放（固定 240ms）；这里用帧回调按真实纳秒计时，
-        // 保持与设置中心完全同速同曲线，避免电视上系统动画缩放 0.5x 时诊断中心只有 120ms 的不一致。
+        applyPageSlideFrame(dir, 0f, w, parallax, oldPage, newPage);
+        // 起计时前同步交付新页焦点并预热两张硬件层纹理：避免焦点变化在滑入途中打脏图层、避免边滑边建 4K 离屏层
+        if (!use.content.isInTouchMode()) {
+            View fv = firstFocusableIn(use.content);
+            if (fv != null) fv.requestFocus();
+        }
+        try { oldPage.buildLayer(); newPage.buildLayer(); } catch (Throwable ignored) {}
+
+        final Runnable cleanup = new Runnable() {
+            @Override public void run() {
+                pageAnimCleanup = null;
+                newPage.setTranslationX(0f);
+                if (oldPage.getParent() == pageHost && activeEntry != null && activeEntry.view != oldPage) pageHost.removeView(oldPage);
+                oldPage.setLayerType(View.LAYER_TYPE_NONE, null);
+                oldPage.setTranslationX(0f);
+                // newPage 保留 HARDWARE 图层：落位帧不发生图层关闭重绘，下一次转场也可直接作为 oldPage 复用
+            }
+        };
+        pageAnimCleanup = cleanup;
         final long startNs = System.nanoTime();
         final Runnable runner = new Runnable() {
             @Override public void run() {
                 if (pageAnimRunner != this) return;
-                float t = Math.min(1f, (System.nanoTime() - startNs) / 1000000f / UiTokens.MOTION_SLIDE_MS);
+                if (closed) { pageAnimRunner = null; return; }
+                float t = Math.min(1f, (System.nanoTime() - startNs) / 1000000f / (float) UiTokens.MOTION_SLIDE_MS);
                 float ease = 1f - (1f - t) * (1f - t) * (1f - t);
-                applyPageSlideFrame(dir, ease, w, h, parallax, oldPage, newPage);
+                applyPageSlideFrame(dir, ease, w, parallax, oldPage, newPage);
                 if (t < 1f) {
                     newPage.postOnAnimation(this);
                 } else {
                     pageAnimRunner = null;
-                    oldPage.setLayerType(View.LAYER_TYPE_NONE, null);
-                    oldPage.setTranslationX(0f);
-                    oldPage.setClipBounds(null);
-                    newPage.setLayerType(View.LAYER_TYPE_NONE, null);
-                    newPage.setTranslationX(0f);
-                    newPage.setClipBounds(null);
-                    if (oldPage.getParent() == pageHost) pageHost.removeView(oldPage);
+                    pageAnimCleanup = null;
+                    cleanup.run();
                 }
             }
         };
         pageAnimRunner = runner;
         newPage.postOnAnimation(runner);
-        postFocusContentFirst();
     }
 
-    private static void applyPageSlideFrame(int dir, float ease, int w, int h, float parallax, View oldPage, View newPage) {
+    private static void applyPageSlideFrame(int dir, float ease, int w, float parallax, View oldPage, View newPage) {
         if (dir > 0) {
-            // Push：旧页左移视差距离，新页从右侧整屏滑入；旧页只保留新页左边界以左可见部分。
-            float oldTx = -parallax * ease;
-            float newTx = (1f - ease) * w;
-            oldPage.setTranslationX(oldTx);
-            newPage.setTranslationX(newTx);
-            int clipRight = Math.max(0, Math.min(w, Math.round(newTx - oldTx)));
-            oldPage.setClipBounds(new android.graphics.Rect(0, 0, clipRight, h));
-            newPage.setClipBounds(null);
+            oldPage.setTranslationX(-parallax * ease);
+            newPage.setTranslationX((1f - ease) * w);
         } else {
-            // Pop：父页从左侧视差回位，当前页整屏滑出右侧；新页保留旧页左边界以左可见部分。
-            float newTx = -parallax * (1f - ease);
-            float oldTx = ease * w;
-            newPage.setTranslationX(newTx);
-            oldPage.setTranslationX(oldTx);
-            int clipRight = Math.max(0, Math.min(w, Math.round(oldTx - newTx)));
-            newPage.setClipBounds(new android.graphics.Rect(0, 0, clipRight, h));
-            oldPage.setClipBounds(null);
+            newPage.setTranslationX(-parallax * (1f - ease));
+            oldPage.setTranslationX(ease * w);
         }
     }
 
     private void cancelPageAnimator() {
         pageAnimRunner = null;
+        Runnable c = pageAnimCleanup;
+        pageAnimCleanup = null;
+        if (c != null) c.run();
     }
 
     /** 进入下一级页面（压栈），支持 3~4 级菜单。 */
     private void navigate(String r) {
-        if (r == null || r.equals(route)) return;
+        if (r == null || r.equals(route) || closed || closing) return;
         backStack.push(route);
+        bannerMode = BANNER_INFO; bannerHoldUntil = 0L;
         route = r;
         page = pageOfRoute(r);
-        bannerMode = BANNER_INFO; bannerHoldUntil = 0L;
         renderCurrentAnimated(1);
     }
 
@@ -468,14 +706,17 @@ final class DiagnosticPanel {
         navigate(routeForPage(next));
     }
 
-    /** 返回上一级；已在诊断中心时返回 false 交由弹窗关闭。 */
+    /** 返回上一级；已在诊断中心 Hub 时退出全屏诊断页回主页（Pop 动画）。 */
     private boolean goBack() {
+        if (closed || closing) return true;
         completeIntro();
-        if (!backStack.isEmpty()) route = backStack.pop();
-        else if (!R_HUB.equals(route)) route = R_HUB;
-        else return false;
-        page = pageOfRoute(route);
+        String nextRoute;
+        if (!backStack.isEmpty()) nextRoute = backStack.pop();
+        else if (!R_HUB.equals(route)) nextRoute = R_HUB;
+        else { closePanel(); return true; }
         bannerMode = BANNER_INFO; bannerHoldUntil = 0L;
+        route = nextRoute;
+        page = pageOfRoute(nextRoute);
         renderCurrentAnimated(-1);
         return true;
     }
@@ -485,7 +726,7 @@ final class DiagnosticPanel {
         // 总页与子页都保留一行非空文本（总页用不换行空格占位），保证标题行高一致，切页时内容不上下跳。
         if (headerTitle != null) headerTitle.setText(hub ? "\u00A0" : currentTitleRes != 0 ? activity.getString(currentTitleRes) : "");
         if (headerMeta != null) headerMeta.setText(hub ? "" : activity.getString(R.string.diag_hub_count_fmt, currentCount));
-        if (backBtn != null) backBtn.setVisibility(hub ? View.INVISIBLE : View.VISIBLE);
+        if (backBtn != null) backBtn.setVisibility(View.VISIBLE);
     }
 
     private void setMeta(int titleRes, int count) { currentTitleRes = titleRes; currentCount = count; }
@@ -1522,9 +1763,9 @@ final class DiagnosticPanel {
         FontWidgets.Btn b = new FontWidgets.Btn(activity, DIAG_FONT_LEVEL, UiTokens.FS_BODY, theme.accent, 1);
         b.setText(R.string.diag_close);
         b.setAllCaps(false);
-        b.setMinHeight(UiTokens.canvasDp(activity, 26f));
+        b.setMinHeight(px(40f));
         b.setMinWidth(0); b.setMinimumWidth(0);
-        b.setPadding(dp(18), dp(8), dp(18), dp(8));
+        b.setPadding(px(18f), px(4f), px(18f), px(4f));
         b.setFocusable(true); b.setClickable(true);
         if (android.os.Build.VERSION.SDK_INT >= 26) b.setDefaultFocusHighlightEnabled(false);
         b.setStateListAnimator(null);

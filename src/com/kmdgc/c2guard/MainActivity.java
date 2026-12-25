@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
     private AppSettings prefs;
     private String pendingBtCommand = null;
     private DiagnosticPanel diagnostics;
-    private FrameLayout hudLayer;
+    private FrameLayout hudLayer, contentRoot;
     private boolean pendingDiagnosticExport, exportInProgress, resumed;
     private static final int REQ_DIAGNOSTIC_EXPORT = 43;
 
@@ -66,7 +66,7 @@ public class MainActivity extends Activity {
                 openDiagnosticPanel(page, reducedMotion);
             }
         });
-        FrameLayout contentRoot = new FrameLayout(this);
+        contentRoot = new FrameLayout(this);
         contentRoot.addView(view, new FrameLayout.LayoutParams(-1, -1));
         hudLayer = new FrameLayout(this);
         hudLayer.setFocusable(false); hudLayer.setFocusableInTouchMode(false);
@@ -125,10 +125,36 @@ public class MainActivity extends Activity {
         CrashJournal.event(CrashJournal.Event.DIAGNOSTICS_OPEN);
         diagnostics = new DiagnosticPanel(this, page, reducedMotion);
         diagnostics.show();
+        // 诊断全屏页覆盖期间暂停底层主页 Canvas 帧循环（位移推入由窗口层渲染，结束后恢复）
+        if (view != null) view.stopAnimation();
     }
 
     void onDiagnosticsClosed(DiagnosticPanel panel) {
         if (diagnostics == panel) diagnostics = null;
+        if (view != null) {
+            view.setTranslationX(0f);
+            if (resumed) view.startAnimation();
+        }
+    }
+
+    void attachFullScreenView(android.view.View v) {
+        if (contentRoot == null || v == null) return;
+        if (v.getParent() != contentRoot) contentRoot.addView(v, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    void detachFullScreenView(android.view.View v) {
+        if (contentRoot != null && v != null && v.getParent() == contentRoot) contentRoot.removeView(v);
+    }
+
+    android.view.View dashboardContentView() { return view; }
+
+    @Override public void onBackPressed() {
+        if (diagnostics != null) {
+            if (diagnostics.handleBackPressed()) return;
+            if (!isFinishing()) super.onBackPressed();
+            return;
+        }
+        super.onBackPressed();
     }
 
     void requestDiagnosticExport() {
